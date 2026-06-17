@@ -1607,10 +1607,14 @@ var STICKER_PROMPT =
   'Rules:\n' +
   '  last / first  — from "Last,First" name line\n' +
   '  phn           — the HCN number (10 digits after "HCN")\n' +
-  '  dob           — date after "DOB", format DD Mon YYYY e.g. "26 Oct 1958"\n' +
+  '  dob           — date after "DOB". IMPORTANT: KGH Meditech dates are\n' +
+  '                  DD/MM/YYYY (day first, month second — Canadian format).\n' +
+  '                  A screen date "03/09/1934" means 3rd September 1934.\n' +
+  '                  Always return as DD Mon YYYY e.g. "03 Sep 1934".\n' +
+  '                  NEVER assume American MM/DD order.\n' +
   '  sex           — M or F (from "L:M" or "L:F" field, or "Sex: M/F")\n' +
   '  mrp           — text after "MRP" e.g. "CardiologyMRP,KGH Kelowna"\n' +
-  '  admitDate     — date after "ADM", same format as dob\n' +
+  '  admitDate     — date after "ADM", same DD Mon YYYY format as dob\n' +
   '  locationCode  — ward / unit on the admission line, e.g. "KELKGHS2S",\n' +
   '                  "KELKGHICSI", or worded forms like\n' +
   '                  "KGH Emergency Department". Blank if not shown.\n' +
@@ -2109,7 +2113,7 @@ function handleOCRResult(data, bar) {
   if (p.last)  document.getElementById('f-last').value  = p.last;
   if (p.first) document.getElementById('f-first').value = p.first;
   if (p.phn)   document.getElementById('f-phn').value   = (p.phn + '').replace(/\D/g,'').slice(0,10);
-  if (p.dob)   document.getElementById('f-dob').value   = fmtClaimDate(p.dob);
+  if (p.dob)   document.getElementById('f-dob').value   = dispDate(p.dob);
   // v4.13: setting .value above does not fire the oninput handlers, so run
   // the live OCR-error flag explicitly. If OCR truncated the PHN or pulled
   // a number/slash into the last name, the field turns red immediately —
@@ -2154,11 +2158,13 @@ function handleOCRResult(data, bar) {
   // doctor edits register as corrections. Previously the raw OCR format
   // ("26 Oct 1958") always differed from the stored format ("26/10/1958"),
   // causing every DOB to appear as a false correction.
+  // v4.48: DOB form field now displays "DD Mon YYYY"; normalise back to
+  // DD/MM/YYYY for the snapshot so the comparison still works.
   window._ocrOriginal = {
     last:   (document.getElementById('f-last')  || {}).value || '',
     first:  (document.getElementById('f-first') || {}).value || '',
     phn:    (document.getElementById('f-phn')   || {}).value || '',
-    dob:    (document.getElementById('f-dob')   || {}).value || '',
+    dob:    fmtClaimDate((document.getElementById('f-dob') || {}).value || ''),
     sex:    (document.getElementById('f-sex')   || {}).value || '',
     mrp:    (document.getElementById('f-mrp')   || {}).value || '',
     ward:   (document.getElementById('f-ward')  || {}).value || '',
