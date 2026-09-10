@@ -2635,28 +2635,57 @@ function runDemogOCR(dataUrl) {
 // one-year tolerance would have waved it straight through. If Meditech ever
 // prints age-at-admission instead of current age this refuses to fill and
 // the user types it — a safe failure.
-function ocrDobFromRaw(dobRaw, ageRaw) {
-  var m = String(dobRaw || '').trim().match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/);
-  if (!m) return { ok: false, why: 'the date on the chart could not be read' };
-
-  var d = parseInt(m[1], 10), mo = parseInt(m[2], 10), y = parseInt(m[3], 10);
+// v5.17 (2026-09-10): KGH stickers now print the DOB as "DD MMM YYYY"
+// (e.g. "12 MAR 1948"); Meditech still prints "DD/MM/YYYY". The v5.09 parser
+// only knew the numeric form, so a named-month date was "could not be read"
+// and the DOB was blanked. ocrParseDobRaw() reads BOTH, still in code:
+//   numeric      → day first (KGH is DD/MM, never MM/DD)
+//   named month  → unambiguous; separators space / - . or none ("12MAR1948")
+// Month words must be a real month (JAN..DEC, SEPT, full names) — no
+// digit-for-letter guessing ("0CT" is refused, not corrected).
+var _OCR_MON = { jan:1, feb:2, mar:3, apr:4, may:5, jun:6, jul:7, aug:8,
+                 sep:9, sept:9, oct:10, nov:11, dec:12 };
+var _OCR_MON_FULL = ['january','february','march','april','may','june','july',
+                     'august','september','october','november','december'];
+function ocrParseDobRaw(dobRaw) {
+  var t = String(dobRaw || '').trim().replace(/\s+/g, ' ');
+  var d, mo, y, m;
+  if ((m = t.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/))) {
+    d = parseInt(m[1], 10); mo = parseInt(m[2], 10); y = parseInt(m[3], 10);
+  } else if ((m = t.match(/^(\d{1,2})[\s\/\-.]*([A-Za-z]{3,9})\.?[\s\/\-.,]*(\d{4})$/))) {
+    var w = m[2].toLowerCase();
+    mo = _OCR_MON[w] || (_OCR_MON_FULL.indexOf(w) + 1) || 0;
+    if (!mo) return { ok: false, why: '"' + m[2] + '" is not a month' };
+    d = parseInt(m[1], 10); y = parseInt(m[3], 10);
+  } else {
+    return { ok: false, why: 'the date on the chart could not be read' };
+  }
   if (mo < 1 || mo > 12) return { ok: false, why: mo + ' is not a real month' };
-  var dim = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1];
+  var leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+  var dim = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1];
   if (d < 1 || d > dim) return { ok: false, why: d + ' is not a valid day for that month' };
-
   var now = new Date();
   if (y < 1900 || y > now.getFullYear()) return { ok: false, why: y + ' is not a plausible birth year' };
+  return { ok: true, d: d, mo: mo, y: y,
+           dmy: ('0' + d).slice(-2) + '/' + ('0' + mo).slice(-2) + '/' + y };
+}
 
+function ocrDobFromRaw(dobRaw, ageRaw) {
+  var r = ocrParseDobRaw(dobRaw);
+  if (!r.ok) return r;
+  var d = r.d, mo = r.mo, y = r.y;
+
+  var now = new Date();
   var age = now.getFullYear() - y;
   var mNow = now.getMonth() + 1;
   if (mNow < mo || (mNow === mo && now.getDate() < d)) age--;
 
-  var printed = String(ageRaw == null ? '' : ageRaw).replace(/\D/g, '');
+  // v5.17: first run of digits only — "78Y 3M" must read 78, not 783.
+  var printed = (String(ageRaw == null ? '' : ageRaw).match(/\d+/) || [''])[0];
   if (!printed) return { ok: false, why: 'no age was printed to check it against' };
   printed = parseInt(printed, 10);
   if (printed !== age) {
-    return { ok: false, why: 'the chart says age ' + printed + ' but ' +
-             ('0' + d).slice(-2) + '/' + ('0' + mo).slice(-2) + '/' + y + ' gives ' + age };
+    return { ok: false, why: 'the chart says age ' + printed + ' but ' + r.dmy + ' gives ' + age };
   }
   return { ok: true, month: ('0' + mo).slice(-2), day: ('0' + d).slice(-2), year: String(y) };
 }
@@ -2670,15 +2699,18 @@ var STICKER_PROMPT =
   'Rules:\n' +
   '  last / first  — from "Last,First" name line\n' +
   '  phn           — the HCN number (10 digits after "HCN")\n' +
-  '  dob           — date after "DOB". IMPORTANT: KGH Meditech dates are\n' +
-  '                  DD/MM/YYYY (day first, month second — Canadian format).\n' +
-  '                  A screen date "03/09/1934" means 3rd September 1934.\n' +
-  '                  Always return as DD Mon YYYY e.g. "03 Sep 1934".\n' +
+  '  dob           — date after "DOB". TWO printed formats exist:\n' +
+  '                  • patient STICKER: "DD MMM YYYY", month as letters,\n' +
+  '                    e.g. "12 MAR 1948" = 12th March 1948.\n' +
+  '                  • Meditech screen: DD/MM/YYYY (day first, Canadian),\n' +
+  '                    e.g. "03/09/1934" = 3rd September 1934.\n' +
   '                  NEVER assume American MM/DD order.\n' +
+  '                  Always return as DD Mon YYYY e.g. "03 Sep 1934".\n' +
   '  dobRaw        — the date of birth EXACTLY as printed, character for\n' +
-  '                  character, e.g. "01/02/1955". Do NOT reorder it, do\n' +
-  '                  NOT convert it, do NOT correct it. Just copy the\n' +
-  '                  digits you can see. "" if you cannot read it.\n' +
+  '                  character, INCLUDING any month letters, e.g.\n' +
+  '                  "12 MAR 1948" or "01/02/1955". Do NOT reorder it, do\n' +
+  '                  NOT convert it, do NOT correct it. Just copy what\n' +
+  '                  you can see. "" if you cannot read it.\n' +
   '  age           — the age EXACTLY as printed, if the screen shows one\n' +
   '                  (a Meditech chart header prints it just before the\n' +
   '                  sex, e.g. "71, F" gives "71"). Digits only. Most\n' +
@@ -3206,23 +3238,31 @@ function handleOCRResult(data, bar) {
   //
   // Most patient stickers print no age; those fall through to the old path
   // untouched. This is strictly additive — never a new refusal on a sticker.
-  var _ocrAge = String(p.age == null ? '' : p.age).replace(/\D/g, '');
+  var _ocrAge = (String(p.age == null ? '' : p.age).match(/\d+/) || [''])[0];
   var _ocrRaw = String(p.dobRaw || '').trim();
   // The offline engine (ocr_offline.js) has no dobRaw but already builds its
-  // dob day-first from the printed digits — good enough to check. That also
-  // puts a guard on its validateAndRescueDOB(), which silently rewrites an
-  // invalid date to its nearest digit-confusion guess.
+  // dob day-first from the printed digits — good enough to check.
   if (!_ocrRaw && /^\d{1,2}\/\d{1,2}\/\d{4}$/.test(String(p.dob || '').trim())) {
     _ocrRaw = String(p.dob).trim();
   }
-  if (_ocrAge && _ocrRaw) {
-    var _ocrChk = ocrDobFromRaw(_ocrRaw, _ocrAge);
+  // v5.17: the date is derived in CODE from what was printed whenever it can
+  // be parsed (sticker "12 MAR 1948" or Meditech "12/03/1948"), with or
+  // without a printed age. The model's own `dob` is only a fallback.
+  var _ocrParsed = _ocrRaw ? ocrParseDobRaw(_ocrRaw) : { ok: false };
+  if (_ocrAge) {
+    // Printed age present: date must agree with it EXACTLY or stay blank.
+    // If dobRaw is unreadable, verify the model's dob against the age instead
+    // of refusing outright — still checked in code, never taken on trust.
+    var _ocrSrc = _ocrParsed.ok ? _ocrRaw : fmtClaimDate(String(p.dob || '').trim());
+    var _ocrChk = ocrDobFromRaw(_ocrSrc, _ocrAge);
     if (_ocrChk.ok) {
       p.dob = _ocrChk.day + '/' + _ocrChk.month + '/' + _ocrChk.year;
     } else {
       showToast('DOB not filled — ' + _ocrChk.why + '. Enter it manually.', 'error');
       p.dob = '';
     }
+  } else if (_ocrParsed.ok) {
+    p.dob = _ocrParsed.dmy;
   }
 
   // v4.20: DOB sanity check — reject if age < 2 or date is in the future.
