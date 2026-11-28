@@ -1359,11 +1359,12 @@ input[type=file] { display:none; }
     font-size:10px; color:#8e8e93; font-family:ui-monospace,'SF Mono',monospace;
     user-select:text; -webkit-user-select:text; opacity:.7;">
   KGH Cardiology Billing · <span id="kgh-build-stamp-text"></span>
-  <!-- v4.80: hidden Phone Advice (beta) launcher — deliberately unlabelled,
-       tiny, footer-only, for tester use. Remove the "hidden" styling when
-       the feature graduates to a real tab. -->
-  <span onclick="openPhoneAdvice()" title="Phone advice (beta)"
-        style="cursor:pointer;padding:0 8px;user-select:none">&#128222;</span>
+  <!-- v5.67: 📞 opens the phone-consult web form (kelownacardio.com/md) in a
+       new tab. Was the built-in Phone Advice beta form (openPhoneAdvice, v4.80),
+       retired as a shortcut because voice dictation mangled medical terms. -->
+  <a href="https://kelownacardio.com/md" target="_blank" rel="noopener"
+     title="Phone consult web form (kelownacardio.com/md)"
+     style="cursor:pointer;padding:0 8px;user-select:none;text-decoration:none">&#128222;</a>
 </div>
 <script>
 (function () {
