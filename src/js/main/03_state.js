@@ -917,8 +917,12 @@ var BUILD_ID    = 'v4.51-2026-06-28-dedup-export';
 //   12_referrers.js: any-order / one-letter-off search, "Is it one of
 //   these?" before adding, tidy names, MSP # format check; no-# doctors go
 //   to Kathryn's Referrer Requests list. Needs Lookup.gs v2.32. BUILD_ID not bumped.
-var APP_VERSION = 'v5.66';
-var APP_BUILT   = '2026-11-25';
+// v5.67 (2026-11-28, Kathryn): footer 📞 now opens the phone-consult web
+//   form (kelownacardio.com/md) in a new tab instead of the built-in
+//   Phone Advice beta form (voice dictation didn't handle medical terms).
+//   index.template.html only. BUILD_ID not bumped.
+var APP_VERSION = 'v5.67';
+var APP_BUILT   = '2026-11-28';
 
 // ─── v5.55: DEVICE USAGE ────────────────────────────────────────────
 // Counts kept on the device (localStorage, survives reloads), keyed
