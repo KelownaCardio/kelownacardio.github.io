@@ -465,16 +465,16 @@ async function _mergeAndReadmit() {
     sv('claims', st.claims);
     if (_mgClaimsValid && _mgBatch.length && SHEETS_URL) {
       var _mgBody = { id: p.id, patient: p, claims: _mgBatch };
-      var okClaims = await push('savePatientWithClaims', _mgBody);
-      // v5.32: queued (timeout) = done; the claims stay and are re-sent.
-      if (!okClaims && !wasQueued(_mgBody)) {
-        // Patient row is saved; the claims are kept locally and the sync
-        // retry loop will re-push them individually — but tell the doctor
-        // so they can verify rather than trust silence.
-        showToast(window._lastPushError
-          ? 'Patient saved but claims not confirmed: ' + window._lastPushError
-          : 'Patient saved but claims not confirmed — check wifi, then verify in Today\'s Claims');
-      }
+      // v5.68: not awaited — the batch is in the durable outbox before
+      // push() first waits; a real rejection is still reported.
+      push('savePatientWithClaims', _mgBody).then(function(okClaims) {
+        // v5.32: queued (timeout) = done; the claims stay and are re-sent.
+        if (!okClaims && !wasQueued(_mgBody)) {
+          showToast(window._lastPushError
+            ? 'Patient saved but claims not confirmed: ' + window._lastPushError
+            : 'Patient saved but claims not confirmed — check wifi, then verify in Today\'s Claims');
+        }
+      });
     }
   } else {
     // v4.94 BACKSTOP — the patient row is already saved on this path, so the
@@ -1859,23 +1859,21 @@ async function apSubmit(addToList, _skipDupCheck) {
 
   if (SHEETS_URL) {
     var _apBody = { id: p.id, patient: p, claims: _apBatch };   // id = in-flight guard key
-    var ok = await push('savePatientWithClaims', _apBody);
-    // v5.32 (KBrown/Whaley 25/09): a TIMEOUT is not a failure. The server
-    // usually has it (it did here — 16 s, all 3 claims written). Rolling
-    // back + "Not saved" made the doctor submit again. Now: keep the
-    // patient and claims, queue the re-send (same ids → no duplicates),
-    // clear the form and move on. Only a real server rejection rolls back.
-    if (!ok && !wasQueued(_apBody)) {
+    // v5.68: do NOT wait for the server. push() puts the batch in the
+    // durable outbox before its first await, so it survives the app
+    // closing; timeouts are re-sent (same ids → no duplicates, v5.32).
+    // Only a real server REJECTION undoes it — and says so by name.
+    var _apName = (p.last || '') + (p.first ? ', ' + p.first : '');
+    push('savePatientWithClaims', _apBody).then(function(ok) {
+      if (ok || wasQueued(_apBody)) return;
       var _apIds2 = {}; _apBatch.forEach(function(c){ _apIds2[c.id] = true; });
       st.claims   = st.claims.filter(function(c){ return !_apIds2[c.id]; });
       st.patients = st.patients.filter(function(x) { return x.id !== p.id; });
       sv('claims', st.claims); sv('patients', st.patients);
-      showToast(window._lastPushError
-        ? 'Not saved: ' + window._lastPushError
-        : 'Could not save patient — check wifi and try again');
-      _hideSubmitOverlay();
-      return;
-    }
+      try { render(); } catch (eR) {}
+      showToast('NOT SAVED: ' + _apName + ' — ' + (window._lastPushError || 'the server refused it') +
+                '. Please add this patient again.', 'error');
+    });
   }
   sv('claims', st.claims);
   logChange(p, addToList ? 'Admitted' : 'Consult only',
