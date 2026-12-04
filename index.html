@@ -3404,13 +3404,16 @@ var BUILD_ID    = 'v4.51-2026-06-28-dedup-export';
 //      land before its claims).
 //   Pairs with Crud v3.31 (faster server writes). No cache-format change,
 //   BUILD_ID not bumped.
+// v5.70 (2026-12-04, Kathryn): COMBINED-DAILY ICD MUST BE A CODE — the
+//   combined-daily sub-form's free-text ICD box (06c_patient_summary.js) now
+//   refuses words ("bradycardia" reached iClinic via the web form 02/12).
 // v5.69 (2026-12-04, Kathryn): CONFIRM "NO MOST" AT ENTRY — 07_consult.js.
 //   MRP-Cardiology 33010 or RACE admit with MOST switched off → pop-up
 //   "Confirm you do not want a MOST to apply?"; OK records the decision
 //   (consult note "no MOST (ALIAS DD/MM/YYYY)" / patient noMost), Cancel
 //   turns MOST back on. Pairs with Config v2.52 + DataCheck v2.60. No
 //   cache-format change, BUILD_ID not bumped.
-var APP_VERSION = 'v5.69';
+var APP_VERSION = 'v5.70';
 var APP_BUILT   = '2026-12-04';
 
 // ─── v5.55: DEVICE USAGE ────────────────────────────────────────────
@@ -11212,6 +11215,13 @@ function _cvConfirmCombined(btn) {
   var icd    = (icdEl    ? icdEl.value    : '').trim();
   var reason = (reasonEl ? reasonEl.value : '').trim();
   if (!icd)    { if (icdEl)    icdEl.style.borderColor    = 'var(--red)'; return; }
+  // v5.70: must be a diagnostic code, not words (iClinic rejects text — Scown 02/12)
+  var icdBase = icd.replace(/\.\d+$/, '');
+  if (!/^[0-9A-Z]{3,5}$/i.test(icdBase) || (icdBase.match(/\d/g) || []).length < 2) {
+    if (icdEl) icdEl.style.borderColor = 'var(--red)';
+    showToast('ICD-9 must be a diagnostic code (e.g. 428 or 4271), not words.', 'error');
+    return;
+  }
   if (!reason) { if (reasonEl) reasonEl.style.borderColor = 'var(--red)'; return; }
   var note = icd + ' — ' + reason;
   _cvFillClaim(pid, dateStr, 'combined', note, icd, alias);
@@ -26426,5 +26436,5 @@ function dbgCopyLast() {
 <div id="sync-guard">
   <div class="sync-guard-banner"><span class="sg-spin"></span>Refreshing latest patient data&#8230;</div>
 </div>
-<script>var BUILD_HASH = "bbe15b9984b3";</script></body>
+<script>var BUILD_HASH = "57b3acc3efe2";</script></body>
 </html>
