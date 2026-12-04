@@ -921,8 +921,32 @@ var BUILD_ID    = 'v4.51-2026-06-28-dedup-export';
 //   form (kelownacardio.com/md) in a new tab instead of the built-in
 //   Phone Advice beta form (voice dictation didn't handle medical terms).
 //   index.template.html only. BUILD_ID not bumped.
-var APP_VERSION = 'v5.67';
-var APP_BUILT   = '2026-11-28';
+// v5.68 (2026-12-04, Kathryn): NO WAITING ON SAVES — AND SAVES SURVIVE AN
+//   APP CLOSE. "if there's a way to take their data and then clear their
+//   banner so they don't see the 'wait' while we safely write to the server
+//   that's fine, as long as the data is safe."
+//   1. DURABLE OUTBOX (this file). Every unsent / unconfirmed write
+//      (_pendingPush) and every in-flight Add-Patient batch is copied to
+//      localStorage 'kgh5:outbox' the moment it is queued, every second
+//      while anything is pending, and on hide/pagehide. On the next launch
+//      it is restored and re-sent (same ids → upsert, never a duplicate).
+//      Before this, a write still in flight when the phone killed the app
+//      was kept only by the 2-minute grace window. Kept across a BUILD_ID
+//      wipe; entries older than 7 days are dropped.
+//   2. "Submitting claim securely…" overlay (07_consult.js claimSubmitOnce)
+//      now closes after 0.6 s instead of waiting up to 8 s for the server —
+//      the claim is already saved on the phone and in the outbox.
+//   3. Add Patient (09_patient.js) no longer waits for the server: the
+//      form clears and the list opens at once; the save carries on in the
+//      background. A real server REJECTION (rare — the app checks the same
+//      rules first) still undoes it and says "NOT SAVED" by name.
+//   4. Readmit / merge path: the consult claims batch no longer blocks the
+//      screen (the demographics merge itself is still awaited — it must
+//      land before its claims).
+//   Pairs with Crud v3.31 (faster server writes). No cache-format change,
+//   BUILD_ID not bumped.
+var APP_VERSION = 'v5.68';
+var APP_BUILT   = '2026-12-04';
 
 // ─── v5.55: DEVICE USAGE ────────────────────────────────────────────
 // Counts kept on the device (localStorage, survives reloads), keyed
@@ -1120,7 +1144,8 @@ function dedupById(list) {
       // Wipe every kgh5:* key EXCEPT user-preference keys that should survive a build bump.
       // v4.66: keep the app password (APP_PW_LS_KEY = 'kgh5:appPw') too — otherwise every
       // deploy re-prompts every device for the KCA password (2026-07-10).
-      var preserve = ['kgh5:doc', 'kgh5:role', 'kgh5:recentIcds', 'kgh5:recentRefs', 'kgh5:customWards', APP_PW_LS_KEY];
+      var preserve = ['kgh5:doc', 'kgh5:role', 'kgh5:recentIcds', 'kgh5:recentRefs', 'kgh5:customWards', APP_PW_LS_KEY,
+                      'kgh5:outbox'];   // v5.68: unsent writes must survive a build bump
       var toWipe = [];
       for (var i = 0; i < localStorage.length; i++) {
         var k = localStorage.key(i);
@@ -2336,6 +2361,74 @@ async function logoutAndRefresh() {
 // Cleared once the item appears in a sync response.
 if (!window._pendingPush) window._pendingPush = {};
 
+// ═══════════════════════════════════════════════════════════════════
+// v5.68 — DURABLE OUTBOX. _pendingPush lives in memory; this mirrors it
+// (plus in-flight Add-Patient batches, which have no _pendingPush entry
+// until they fail) into localStorage so a write survives the app being
+// closed or killed before the server answered. Restored at launch by
+// _outboxRestore() (14_init.js, after loadLocal).
+// ═══════════════════════════════════════════════════════════════════
+if (!window._outboxBatch) window._outboxBatch = {};
+var _outboxLastJson = null;
+function _outboxPersist() {
+  try {
+    var out = [], pp = window._pendingPush || {}, ob = window._outboxBatch || {};
+    Object.keys(pp).forEach(function(k) {
+      var e = pp[k];
+      if (!e || !e.action || !e.body) return;
+      out.push({ k: k, a: e.action, b: e.body, w: e.wire || null, t: e.ts || Date.now() });
+    });
+    Object.keys(ob).forEach(function(k) {
+      var e = ob[k];
+      if (e && e.body) out.push({ k: 'batch|' + k, a: e.action, b: e.body, t: e.ts || Date.now() });
+    });
+    var js = out.length ? JSON.stringify(out) : '';
+    if (js === _outboxLastJson) return;
+    if (js) localStorage.setItem('kgh5:outbox', js); else localStorage.removeItem('kgh5:outbox');
+    _outboxLastJson = js;
+  } catch (e) {}
+}
+setInterval(_outboxPersist, 1000);
+document.addEventListener('visibilitychange', function() { if (document.visibilityState === 'hidden') _outboxPersist(); });
+window.addEventListener('pagehide', _outboxPersist);
+// Launch: put every saved write back in the queue (and its row back on
+// screen if a wipe removed it), then send them all at once.
+function _outboxRestore() {
+  var raw = null, list = null;
+  try { raw = localStorage.getItem('kgh5:outbox'); } catch (e) { return 0; }
+  if (!raw) return 0;
+  try { list = JSON.parse(raw); } catch (e) { return 0; }
+  if (!Array.isArray(list)) return 0;
+  var pp = window._pendingPush || (window._pendingPush = {});
+  var now = Date.now(), n = 0, touched = false;
+  var ensure = function(arr, obj) {
+    if (!arr || !obj || !obj.id) return;
+    for (var i = 0; i < arr.length; i++) { if (String(arr[i].id) === String(obj.id)) return; }
+    arr.push(obj); touched = true;
+  };
+  var reg = function(k, act, b, w) {
+    if (!k || !act || !b || pp[k]) return;
+    pp[k] = { action: act, body: b, ts: now, failAt: now, wire: w || null };
+    n++;
+    if (act === 'saveClaim')   ensure(st.claims, b);
+    if (act === 'savePatient') ensure(st.patients, b);
+  };
+  list.forEach(function(e) {
+    if (!e || !e.a || !e.b) return;
+    if (e.t && (now - e.t) > 7 * 24 * 3600 * 1000) return;   // a week old — not ours to replay
+    if (e.a === 'savePatientWithClaims') {
+      if (e.b.patient && e.b.patient.id) reg(String(e.b.patient.id), 'savePatient', e.b.patient);
+      (e.b.claims || []).forEach(function(c) { if (c && c.id) reg(String(c.id), 'saveClaim', c); });
+    } else {
+      reg(String(e.k), e.a, e.b, e.w);
+    }
+  });
+  if (touched) { try { sv('patients', st.patients); sv('claims', st.claims); } catch (eSv) {} }
+  if (n) { console.log('[outbox] restored ' + n + ' unsent write(s)'); try { _retryPendingPushes(true); } catch (eR) {} }
+  _outboxPersist();
+  return n;
+}
+
 // v4.25: In-flight guard — prevents a second fetch for the same ID while
 // the first is still running. This was the root cause of the 31/05 duplicates:
 // batchRound fired push() for 5 CCU claims, then syncFromSheets retried them
@@ -2546,6 +2639,7 @@ async function push(action, body, wire) {
       var _qPrev = window._pendingPush[_pKey];
       window._pendingPush[_pKey] = { action: action, body: body, ts: Date.now(), queued: true, wire: wire || null,
                                      failAt: (_qPrev && _qPrev.failAt) || 0 };  // v5.12: tagged — see syncFromSheets; v5.19: keeps wire; v5.32: keeps failAt
+      _outboxPersist();   // v5.68
       return true;  // true = don't trigger error handling
     }
     window._pushInFlight[_pKey] = true;
@@ -2557,6 +2651,11 @@ async function push(action, body, wire) {
     window._pendingPush[_pKey] = { action: action, body: body, ts: _pStart, wire: wire || null,   // v5.19: wire kept for retries
                                    failAt: (_pPrev && _pPrev.failAt) || 0 };                      // v5.32: first-failure time survives re-sends
   }
+  // v5.68: an Add-Patient batch has no _pendingPush entry while in flight —
+  // record it so it survives the app closing before the reply.
+  var _obKey = (action === 'savePatientWithClaims' && body && body.id) ? String(body.id) : null;
+  if (_obKey) window._outboxBatch[_obKey] = { action: action, body: body, ts: _pStart };
+  if (_pKey || _obKey) _outboxPersist();   // v5.68: on disk before the first await
   // v5.04 review fix: with the retry chain, this push can be in flight for
   // up to ~25s — long enough for the doctor to save the SAME record again.
   // That newer save is queued into _pendingPush (see the in-flight guard
@@ -2821,5 +2920,11 @@ async function push(action, body, wire) {
   }
   } finally {
     if (_qRel) _qRel();   // v5.31: always hand the queue to the next write
+    // v5.68: the batch is answered (landed, rejected, or split into queued
+    // keyed saves by _pushSoftFail) — its outbox copy is no longer needed.
+    if (_obKey && window._outboxBatch[_obKey] && window._outboxBatch[_obKey].ts === _pStart) {
+      delete window._outboxBatch[_obKey];
+      _outboxPersist();
+    }
   }
 }

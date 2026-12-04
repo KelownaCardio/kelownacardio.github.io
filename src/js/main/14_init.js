@@ -207,6 +207,7 @@ async function init() {
   await loadLocal();
   try { applyResidentChrome(); } catch (e) {}   // v5.08: role restored from storage
   purgeOldPatients(); // remove patients discharged > 21 days ago
+  try { _outboxRestore(); } catch (eOb) {}   // v5.68: re-send writes left unsent when the app last closed
   st.loaded = true;
   if (st.doc) {
     document.getElementById('doc-label').textContent = st.doc.alias;

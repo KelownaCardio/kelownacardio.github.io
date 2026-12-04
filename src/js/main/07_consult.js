@@ -850,8 +850,8 @@ function _ensureOverlayEl() {
     'align-items:center;justify-content:center;flex-direction:column;gap:10px;' +
     'color:#fff;font-size:15px;text-align:center;padding:24px;';
   el.innerHTML = '<div style="font-size:28px">🔒</div>' +
-    '<div style="font-weight:700">Submitting claim securely…</div>' +
-    '<div style="font-size:12px;opacity:0.8">This takes a few seconds — please don\'t tap again</div>';
+    '<div style="font-weight:700">Saving…</div>' +
+    '<div style="font-size:12px;opacity:0.8">Saved on this device — sending in the background</div>';
   document.body.appendChild(el);
   _submitOverlayEl = el;
   return el;
@@ -870,18 +870,11 @@ function claimSubmitOnce(fn) {
   _showSubmitOverlay();
   // Run the submit function
   fn();
-  // Poll _pushInFlight — hide overlay when all pushes resolve
-  var _elapsed = 0;
-  var _poll = setInterval(function() {
-    _elapsed += 300;
-    var keys = Object.keys(window._pushInFlight || {});
-    if (keys.length === 0 || _elapsed >= 8000) {
-      clearInterval(_poll);
-      // Minimum 1.2s display for UX training + network latency
-      var remaining = Math.max(0, 1200 - _elapsed);
-      setTimeout(_hideSubmitOverlay, remaining);
-    }
-  }, 300);
+  // v5.68: the claim is saved on the phone and in the durable outbox the
+  // moment push() is called, so there is nothing to wait for — the server
+  // write carries on in the background. Brief overlay only (blocks a
+  // double tap while the screen closes). Was: up to 8 s polling the server.
+  setTimeout(_hideSubmitOverlay, 600);
 }
 
 // ── Shared consult-claim creation ──────────────────────
