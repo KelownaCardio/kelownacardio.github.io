@@ -945,13 +945,16 @@ var BUILD_ID    = 'v4.51-2026-06-28-dedup-export';
 //      land before its claims).
 //   Pairs with Crud v3.31 (faster server writes). No cache-format change,
 //   BUILD_ID not bumped.
+// v5.70 (2026-12-04, Kathryn): COMBINED-DAILY ICD MUST BE A CODE — the
+//   combined-daily sub-form's free-text ICD box (06c_patient_summary.js) now
+//   refuses words ("bradycardia" reached iClinic via the web form 02/12).
 // v5.69 (2026-12-04, Kathryn): CONFIRM "NO MOST" AT ENTRY — 07_consult.js.
 //   MRP-Cardiology 33010 or RACE admit with MOST switched off → pop-up
 //   "Confirm you do not want a MOST to apply?"; OK records the decision
 //   (consult note "no MOST (ALIAS DD/MM/YYYY)" / patient noMost), Cancel
 //   turns MOST back on. Pairs with Config v2.52 + DataCheck v2.60. No
 //   cache-format change, BUILD_ID not bumped.
-var APP_VERSION = 'v5.69';
+var APP_VERSION = 'v5.70';
 var APP_BUILT   = '2026-12-04';
 
 // ─── v5.55: DEVICE USAGE ────────────────────────────────────────────
