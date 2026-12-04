@@ -1,4 +1,18 @@
 // 07_consult.js — Unified consult form (33010/33012)
+// v5.69 (2026-12-04, Kathryn): CONFIRM "NO MOST" AT ENTRY, RECORD THE ANSWER.
+//   MOST is on by default, so a missing 78720 on an app consult is a
+//   deliberate tap — but nothing recorded it, so Data Check flagged
+//   MISSING_MOST and Physician Review emailed the doctor to re-confirm.
+//   (1) 33010 on an MRP-Cardiology patient with MOST off → pop-up
+//       "Confirm you do not want a MOST to apply?". OK → the consult note
+//       gets "no MOST (ALIAS DD/MM/YYYY)" (the marker DataCheck already reads
+//       as a decision). Cancel → back to the form with MOST switched on.
+//   (2) RACE admit with MOST off → the same question (was "no claims at
+//       all. Continue?"). OK → p.noMost = 'ALIAS DD/MM/YYYY' on the patient
+//       (Config v2.52 column; DataCheck v2.60 skips the RACE MOST check).
+//       Cancel → back to the form with MOST on.
+//   33012, consultant (non-MRP) patients and the Pacemaker Discharge preset
+//   are unchanged — no pop-up.
 // v5.42 (2026-10-25): RACE admit from the +Claim screen now saves the
 //   admitVia='RACE' stamp to Sheets (push savePatient). The v4.88 fix for
 //   this (01/08, Gerlinsky) was silently dropped by the 09/08 upload; since
@@ -919,10 +933,13 @@ function submitConsultClaims(p, alias, locOverride) {
   // DataCheck's MISSING_CONSULT rule (v2.36) knows the consult exists
   // elsewhere and never flags this patient's dailies.
   if (isRace) {
-    if (!_mostOn && !confirm('No MOST selected.\n\nThe consult is billed in the ' +
-        'RACE clinic, so this will add the patient with NO claims at all. Continue?')) {
+    // v5.69: same question as a consult; the answer is recorded on the patient.
+    if (!_mostOn && !confirm('Confirm you do not want a MOST to apply?\n\nThe consult is ' +
+        'billed in the RACE clinic, so this patient will be added with no claims.')) {
+      toggleMost();                                   // Cancel → MOST back on
       return false;
     }
+    p.noMost = _mostOn ? '' : (alias + ' ' + dateFmt);
     if (_mostOn) addClaim(p, '78720', '78720', 1, dateFmt, loc, null, userNote || null, null, alias, ov);
     p.admitVia = 'RACE';
     sv('patients', st.patients);
@@ -1029,9 +1046,24 @@ function submitConsultClaims(p, alias, locOverride) {
     linkPred = linked ? _decisionPred : null;
   }
 
+  // v5.69: MOST switched off on an MRP-Cardiology 33010 → confirm, and
+  // record the decision on the consult so Data Check / Physician Review
+  // never ask again. Asked AFTER every other check, so a later validation
+  // failure can't leave the doctor answering twice.
+  var _noMostMark = '';
+  if (!_mostOn && code === '33010' &&
+      (String(p.role || '').toLowerCase() === 'mrp' || String(p.mrp || '').toLowerCase() === 'cardiology')) {
+    if (!confirm('Confirm you do not want a MOST to apply?')) {
+      toggleMost();                                   // Cancel → MOST back on
+      return false;
+    }
+    _noMostMark = 'no MOST (' + alias + ' ' + dateFmt + ')';
+  }
+
   var ccNote = linked
     ? _ccfppMerge(userNote, 'CCFPP: ' + linkPred.name + ' (' + linkPred.phn + ')')
     : _ccfppMerge(userNote, ccfppPreviewNote(p, alias, dateISO, dateFmt, start, end));
+  if (_noMostMark) ccNote = _ccfppMerge(ccNote, _noMostMark);   // v5.69
 
   // Base consult — doctor's note + CCFPP (v4.49b: stamped on 33010/33012 too)
   var consultRow = addClaim(p, code, code, 1, dateFmt, loc, start, ccNote, end, alias, ov);
