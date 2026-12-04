@@ -1379,6 +1379,13 @@ function _cvConfirmCombined(btn) {
   var icd    = (icdEl    ? icdEl.value    : '').trim();
   var reason = (reasonEl ? reasonEl.value : '').trim();
   if (!icd)    { if (icdEl)    icdEl.style.borderColor    = 'var(--red)'; return; }
+  // v5.70: must be a diagnostic code, not words (iClinic rejects text — Scown 02/12)
+  var icdBase = icd.replace(/\.\d+$/, '');
+  if (!/^[0-9A-Z]{3,5}$/i.test(icdBase) || (icdBase.match(/\d/g) || []).length < 2) {
+    if (icdEl) icdEl.style.borderColor = 'var(--red)';
+    showToast('ICD-9 must be a diagnostic code (e.g. 428 or 4271), not words.', 'error');
+    return;
+  }
   if (!reason) { if (reasonEl) reasonEl.style.borderColor = 'var(--red)'; return; }
   var note = icd + ' — ' + reason;
   _cvFillClaim(pid, dateStr, 'combined', note, icd, alias);
