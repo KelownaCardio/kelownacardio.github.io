@@ -954,8 +954,14 @@ var BUILD_ID    = 'v4.51-2026-06-28-dedup-export';
 //   (consult note "no MOST (ALIAS DD/MM/YYYY)" / patient noMost), Cancel
 //   turns MOST back on. Pairs with Config v2.52 + DataCheck v2.60. No
 //   cache-format change, BUILD_ID not bumped.
-var APP_VERSION = 'v5.70';
-var APP_BUILT   = '2026-12-04';
+// v5.71 (2026-12-05, Kathryn): ICU COMPREHENSIVE CARE 1413/1423/1433/1443 —
+//   +Claim / Add Patient Other code, CCU Admit "Add vent care" tick box,
+//   22:00 Day-1 pop-up, same-day consult + Day 1 status change note.
+//   02_constants, 04_billing, 06_claim_screen, 07_consult, 09_patient,
+//   06b_discharged, 06c_patient_summary, 10_location. No cache-format change,
+//   BUILD_ID not bumped.
+var APP_VERSION = 'v5.71';
+var APP_BUILT   = '2026-12-05';
 
 // ─── v5.55: DEVICE USAGE ────────────────────────────────────────────
 // Counts kept on the device (localStorage, survives reloads), keyed

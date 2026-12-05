@@ -3,6 +3,10 @@
 // Covers cardiac, vascular, pulmonary, renal, metabolic,
 // and common non-cardiac conditions seen on a cardiology service
 // ═══════════════════════════════════════════════════════
+// v5.71 (2026-12-05, Kathryn): ICU COMPREHENSIVE CARE 1413/1423/1433/1443
+//   (MSC May 31 2026, Critical Care §3 — critical care + ventilator support
+//   by the same physician). Added to FEES (cat 'CCU'); band picked by day in
+//   addClaim like 1411. Stored without the leading zero, same as 1411.
 
 // ── BC MSP 2025 Fee Values (cardiology) ──────────────
 // Used only for motivational daily total display — not for billing submission
@@ -57,7 +61,7 @@ function dispDateMdy(d) {
 // the signed-in doctor has billed today. Quick visual check that nothing was missed.
 // v4.46: filter param — 'all' (default) or 'consults' (33010/33012/1411/CCU_DAILY).
 var _dailyClaimsFilter = 'all';
-var _CONSULT_ADMIT_FEES = { '33010':1, '33012':1, '1411':1, 'CCU_DAILY':1 };
+var _CONSULT_ADMIT_FEES = { '33010':1, '33012':1, '1411':1, '1413':1, 'CCU_DAILY':1 };  // v5.71: + 1413
 
 // v5.27: small flag icon shown on each Today's-Claims row. Tapping calls
 // toggleClaimFollowUp (05_render.js) — turning it ON opens a mandatory-note
@@ -88,6 +92,10 @@ function openDailyClaimsList(filter) {
   feeDesc['1411']      = 'CCU Day 1';
   feeDesc['1421']      = 'CCU Daily (2-7)';
   feeDesc['1431']      = 'CCU Daily (8+)';
+  feeDesc['1413']      = 'ICU comprehensive Day 1';      // v5.71
+  feeDesc['1423']      = 'ICU comprehensive (2-7)';
+  feeDesc['1433']      = 'ICU comprehensive (8-30)';
+  feeDesc['1443']      = 'ICU comprehensive (31+)';
 
   // Filter for today + this doctor
   var todays = (st.claims || []).filter(function(c) {
@@ -329,6 +337,13 @@ var FEES = [
   { code:'1421',   desc:'CCU / ICU critical care — Days 2–7 (per diem, max 6 units)',     amount:'$174.38', cat:'CCU',       clr:'chip-red'   },
   { code:'1431',   desc:'CCU / ICU critical care — Days 8–30',                            amount:'$133.01', cat:'CCU',       clr:'chip-red'   },
   { code:'1441',   desc:'CCU / ICU critical care — Day 31 onward',                        amount:'$138.53', cat:'CCU',       clr:'chip-red'   },
+  // v5.71: ICU comprehensive care = critical care + ventilator management by
+  // the same physician. Pick 1413; the app assigns 1423/1433/1443 on later
+  // days of the same CCU episode (rates MSC May 31 2026, Critical Care §3).
+  { code:'1413',   desc:'ICU comprehensive care (CCU + vent management) — Day 1 (≥2 hrs bedside)', amount:'$519.02', cat:'CCU', clr:'chip-red' },
+  { code:'1423',   desc:'ICU comprehensive care — Days 2–7 (per diem)',                   amount:'$262.42', cat:'CCU',       clr:'chip-red'   },
+  { code:'1433',   desc:'ICU comprehensive care — Days 8–30',                             amount:'$145.33', cat:'CCU',       clr:'chip-red'   },
+  { code:'1443',   desc:'ICU comprehensive care — Day 31 onward',                         amount:'$151.15', cat:'CCU',       clr:'chip-red'   },
 
   // ── Call-out modifiers (all blue — matches MOST/calendar logic) ──
   { code:'1200',   desc:'Evening call modifier — base 30 min',                            amount:'$79.08',  cat:'Modifier',  clr:'chip-blue' },

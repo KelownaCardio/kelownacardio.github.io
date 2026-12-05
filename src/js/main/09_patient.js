@@ -1,6 +1,11 @@
 // 09_patient.js — Add patient (Step 1), sticker/Meditech
 //                 chart photo OCR, ward/room selectors
 // ═══════════════════════════════════════════════════════
+// v5.71 (2026-12-05, Kathryn): CCU Admit gains an "Add vent care" tick box —
+//   ticked = ICU comprehensive care (1413, or the band for that day of the
+//   stay) instead of 1411, with an optional start time. Validation (before
+//   anything is saved): Day 1 start at/after 22:00 → "2 hrs of care is
+//   required…" pop-up; the same check runs for 1413 picked under Other claim.
 // v5.42 (2026-10-25): RESTORES THE PRIVATE-PAY INTAKE CODE (25/09, v5.33)
 //        that the v5.38 upload of this file silently removed — it was built
 //        from a stale copy. Symptom: the Edit Patient pencil did nothing
@@ -451,7 +456,7 @@ async function _mergeAndReadmit() {
         var caNotes   = (document.getElementById('ap-ca-notes') || {}).value || '';
         if (caDateISO) {
           var caDateFmt = fmtD(parseISODate(caDateISO));
-          addClaim(p, '1411', '1411', 1, caDateFmt, billingLoc, null, caNotes, null, cAlias);
+          apCcuAdmitClaim_(p, caDateFmt, billingLoc, caNotes, cAlias);   // v5.71
         }
       } else if (_apClaimType === 'other') {
         var ocLocEl = document.getElementById('oc-loc');
@@ -1231,12 +1236,66 @@ function buildApCCUAdmitArea() {
   // the shared buildIcdRefCard (cb-* ids) — same as every other claim form.
   var h = '';
   h += '<label>Date</label><input type="date" id="ap-ca-date">';
+  // v5.71: Add vent care → ICU comprehensive care (1413) instead of 1411.
+  h += '<label style="display:flex;align-items:center;gap:8px;margin-top:6px;font-size:14px">' +
+       '<input type="checkbox" id="ap-ca-vent" onchange="apCaVentToggle()" style="width:18px;height:18px">' +
+       'Add vent care <span style="font-size:11px;color:var(--text3)">(ICU comprehensive 1413 instead of 1411)</span></label>';
+  h += '<div id="ap-ca-vent-wrap" style="display:none;margin-top:4px">' +
+       '<label>Start time <span style="font-size:10px;color:var(--text3)">(optional)</span></label>' +
+       '<input type="time" id="ap-ca-start">' +
+       '<div style="font-size:11px;color:var(--text3);margin-top:3px">' + esc(ICU_COMP_EXPLANATION) + '</div></div>';
   h += '<label style="margin-top:4px">Notes <span style="font-size:10px;color:var(--text3)">(optional)</span></label>';
   h += '<textarea id="ap-ca-notes" rows="2" placeholder="Optional" autocorrect="off" style="width:100%;padding:8px;border:.5px solid var(--border2);border-radius:var(--rsm);font-size:14px;font-family:inherit;resize:vertical;margin-bottom:6px"></textarea>';
   h += buildIcdRefCard({});
   return h;
 }
 
+
+// v5.71: show/hide the start time for Add vent care.
+function apCaVentToggle() {
+  var on = !!((document.getElementById('ap-ca-vent') || {}).checked);
+  var w = document.getElementById('ap-ca-vent-wrap');
+  if (w) w.style.display = on ? 'block' : 'none';
+}
+// v5.71: the CCU-admit claim — 1411, or ICU comprehensive when vent is ticked.
+function apCcuAdmitClaim_(p, caDateFmt, billingLoc, caNotes, cAlias) {
+  var vent = !!((document.getElementById('ap-ca-vent') || {}).checked);
+  if (!vent) return addClaim(p, '1411', '1411', 1, caDateFmt, billingLoc, null, caNotes, null, cAlias);
+  var start = (document.getElementById('ap-ca-start') || {}).value || '';
+  var CCU_SET = { 'CCU_DAILY':1, '1411':1, '1421':1, '1431':1, '1441':1 };
+  var old = sameDayClaimOf_(p.phn, caDateFmt, CCU_SET);
+  if (old && !parseBool(old.submitted)) {
+    st.claims = st.claims.filter(function(x) { return String(x.id) !== String(old.id); });
+    if (SHEETS_URL) push('deleteClaim', { id: old.id });
+    showToast(old.fee + ' on ' + caDateFmt + ' replaced by ICU comprehensive care');
+  }
+  return addClaim(p, '1413', '1413', 1, caDateFmt, billingLoc, start, caNotes, null, cAlias);
+}
+// v5.71: Add-Patient validation for ICU comprehensive Day 1. Returns true
+// when the save must stop (missing start → caller's missing list; late start
+// → decision pop-up shown here).
+function apIcuCompCheck_(phn, addMissing) {
+  var dateISO, start, startId;
+  if (_apClaimType === 'ccu-admit' && (document.getElementById('ap-ca-vent') || {}).checked) {
+    dateISO = (document.getElementById('ap-ca-date') || {}).value || '';
+    start   = (document.getElementById('ap-ca-start') || {}).value || '';
+    startId = 'ap-ca-start';
+  } else if (_apClaimType === 'other' && isIcuCompFee(gv('oc-fee'))) {
+    dateISO = (document.getElementById('oc-date') || {}).value || '';
+    start   = ocTime24('start');
+    startId = 'oc-start';
+  } else {
+    return false;
+  }
+  if (!dateISO) return false;                       // 'date' already reported
+  if (compFeeForDate({ phn: phn }, fmtD(parseISODate(dateISO))) !== '1413') return false;
+  var focus = function() {
+    var el = document.getElementById(startId);
+    if (el) { el.style.cssText = 'border:1.5px solid var(--red-t);background:var(--red-bg)'; el.focus(); }
+  };
+  if (!start) return false;                         // optional (Kathryn 2026-12-05)
+  return icuLateStartBlocked(start, focus, function() { apSelectClaimType('consult'); });
+}
 
 function apSexPill(val) {
   var hid = document.getElementById('f-sex');
@@ -1526,6 +1585,8 @@ async function apSubmit(addToList, _skipDupCheck) {
     if (!gv('oc-fee')) addMissing.push('fee');
     if (!(document.getElementById('oc-date') || {}).value) addMissing.push('date');
   }
+  // v5.71: ICU comprehensive Day 1 — start time + the 22:00 decision pop-up.
+  if (apIcuCompCheck_(phn, addMissing)) return;
 
   // v4.11 NEW: When adding to the rounds list, the location card must be
   // fully filled in. Users have been skipping ward/role/list and landing on
@@ -1826,7 +1887,7 @@ async function apSubmit(addToList, _skipDupCheck) {
         var caNotes   = (document.getElementById('ap-ca-notes') || {}).value || '';
         if (caDateISO) {
           var caDateFmt = fmtD(parseISODate(caDateISO));
-          addClaim(p, '1411', '1411', 1, caDateFmt, billingLoc, null, caNotes, null, cAlias);
+          apCcuAdmitClaim_(p, caDateFmt, billingLoc, caNotes, cAlias);   // v5.71
         }
       } else if (_apClaimType === 'other') {
         var ocLocEl = document.getElementById('oc-loc');
