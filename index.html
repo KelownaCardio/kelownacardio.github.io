@@ -1475,6 +1475,10 @@ var OCR_WORKER_URL = 'https://kgh-ocr.kathrynb77.workers.dev';
 // Covers cardiac, vascular, pulmonary, renal, metabolic,
 // and common non-cardiac conditions seen on a cardiology service
 // ═══════════════════════════════════════════════════════
+// v5.71 (2026-12-05, Kathryn): ICU COMPREHENSIVE CARE 1413/1423/1433/1443
+//   (MSC May 31 2026, Critical Care §3 — critical care + ventilator support
+//   by the same physician). Added to FEES (cat 'CCU'); band picked by day in
+//   addClaim like 1411. Stored without the leading zero, same as 1411.
 
 // ── BC MSP 2025 Fee Values (cardiology) ──────────────
 // Used only for motivational daily total display — not for billing submission
@@ -1529,7 +1533,7 @@ function dispDateMdy(d) {
 // the signed-in doctor has billed today. Quick visual check that nothing was missed.
 // v4.46: filter param — 'all' (default) or 'consults' (33010/33012/1411/CCU_DAILY).
 var _dailyClaimsFilter = 'all';
-var _CONSULT_ADMIT_FEES = { '33010':1, '33012':1, '1411':1, 'CCU_DAILY':1 };
+var _CONSULT_ADMIT_FEES = { '33010':1, '33012':1, '1411':1, '1413':1, 'CCU_DAILY':1 };  // v5.71: + 1413
 
 // v5.27: small flag icon shown on each Today's-Claims row. Tapping calls
 // toggleClaimFollowUp (05_render.js) — turning it ON opens a mandatory-note
@@ -1560,6 +1564,10 @@ function openDailyClaimsList(filter) {
   feeDesc['1411']      = 'CCU Day 1';
   feeDesc['1421']      = 'CCU Daily (2-7)';
   feeDesc['1431']      = 'CCU Daily (8+)';
+  feeDesc['1413']      = 'ICU comprehensive Day 1';      // v5.71
+  feeDesc['1423']      = 'ICU comprehensive (2-7)';
+  feeDesc['1433']      = 'ICU comprehensive (8-30)';
+  feeDesc['1443']      = 'ICU comprehensive (31+)';
 
   // Filter for today + this doctor
   var todays = (st.claims || []).filter(function(c) {
@@ -1801,6 +1809,13 @@ var FEES = [
   { code:'1421',   desc:'CCU / ICU critical care — Days 2–7 (per diem, max 6 units)',     amount:'$174.38', cat:'CCU',       clr:'chip-red'   },
   { code:'1431',   desc:'CCU / ICU critical care — Days 8–30',                            amount:'$133.01', cat:'CCU',       clr:'chip-red'   },
   { code:'1441',   desc:'CCU / ICU critical care — Day 31 onward',                        amount:'$138.53', cat:'CCU',       clr:'chip-red'   },
+  // v5.71: ICU comprehensive care = critical care + ventilator management by
+  // the same physician. Pick 1413; the app assigns 1423/1433/1443 on later
+  // days of the same CCU episode (rates MSC May 31 2026, Critical Care §3).
+  { code:'1413',   desc:'ICU comprehensive care (CCU + vent management) — Day 1 (≥2 hrs bedside)', amount:'$519.02', cat:'CCU', clr:'chip-red' },
+  { code:'1423',   desc:'ICU comprehensive care — Days 2–7 (per diem)',                   amount:'$262.42', cat:'CCU',       clr:'chip-red'   },
+  { code:'1433',   desc:'ICU comprehensive care — Days 8–30',                             amount:'$145.33', cat:'CCU',       clr:'chip-red'   },
+  { code:'1443',   desc:'ICU comprehensive care — Day 31 onward',                         amount:'$151.15', cat:'CCU',       clr:'chip-red'   },
 
   // ── Call-out modifiers (all blue — matches MOST/calendar logic) ──
   { code:'1200',   desc:'Evening call modifier — base 30 min',                            amount:'$79.08',  cat:'Modifier',  clr:'chip-blue' },
@@ -3413,8 +3428,14 @@ var BUILD_ID    = 'v4.51-2026-06-28-dedup-export';
 //   (consult note "no MOST (ALIAS DD/MM/YYYY)" / patient noMost), Cancel
 //   turns MOST back on. Pairs with Config v2.52 + DataCheck v2.60. No
 //   cache-format change, BUILD_ID not bumped.
-var APP_VERSION = 'v5.70';
-var APP_BUILT   = '2026-12-04';
+// v5.71 (2026-12-05, Kathryn): ICU COMPREHENSIVE CARE 1413/1423/1433/1443 —
+//   +Claim / Add Patient Other code, CCU Admit "Add vent care" tick box,
+//   22:00 Day-1 pop-up, same-day consult + Day 1 status change note.
+//   02_constants, 04_billing, 06_claim_screen, 07_consult, 09_patient,
+//   06b_discharged, 06c_patient_summary, 10_location. No cache-format change,
+//   BUILD_ID not bumped.
+var APP_VERSION = 'v5.71';
+var APP_BUILT   = '2026-12-05';
 
 // ─── v5.55: DEVICE USAGE ────────────────────────────────────────────
 // Counts kept on the device (localStorage, survives reloads), keyed
@@ -5907,6 +5928,19 @@ function netlogRecordThrottled(kind, detail, everyMs) {
 // 04_billing.js — Modifier logic, BC stat holidays,
 //                 CCU consolidation, directive weekly limit
 // ═══════════════════════════════════════════════════════
+// v5.71 (2026-12-05, Kathryn): ICU COMPREHENSIVE CARE (1413 family).
+//   - ICU_COMP_FEES 1413/1423/1433/1443. compFeeForDate() bands by the SAME
+//     per-patient CCU episode as 1411 (any doctor; a 1-day gap resets).
+//     ccuFeeForDate() now also counts comprehensive days, so a CCU daily the
+//     day after a 1413 bills 1421 (Day 1 already paid), and vice versa.
+//   - addClaim: comprehensive codes banded like CCU; one CCU-or-comprehensive
+//     claim per patient per date (cross-doctor hard block, same as CCU).
+//   - STATUS CHANGE NOTE: a Day 1 code (1411 or 1413) on the same date as a
+//     consult (33010/33012/33005) for that patient — whichever is entered
+//     second — asks "justify same day consult and ccu day 1 code"; no note =
+//     not saved. The note is put on the claim's notes (goes to MSP).
+//   - icuLateStartBlocked(): 1413 Day 1 starting at/after 22:00 → decision
+//     pop-up (adjust start time / change to a consult).
 // v5.56 (2026-11-16, Kathryn): PHONE ADVICE ≠ SEEN. claimedToday() now
 //   ignores 10001 / 10002 claims (78711 still counts), so a patient whose only claim
 //   today is phone advice no longer turns green. Same function also drives
@@ -6622,8 +6656,83 @@ function dmyAddDays(dateObj, n) {
   return pad(t.getDate()) + '/' + pad(t.getMonth() + 1) + '/' + t.getFullYear();
 }
 
+// v5.71: comprehensive (ventilated) ICU care — same episode as CCU.
+var ICU_COMP_FEES = ['1413','1423','1433','1443'];
+function isIcuCompFee(f) { return ICU_COMP_FEES.indexOf(String(f || '').trim()) !== -1; }
+
+// v5.71: 1-based day number of dateStr within the patient's CCU episode —
+// consecutive prior calendar days with a CCU OR comprehensive claim (any doctor).
+function icuEpisodeDayNum(phn, dateStr) {
+  var FAM = ['CCU_DAILY','1411','1421','1431','1441'].concat(ICU_COMP_FEES);
+  var target = ccuDayNum(dateStr || TODAY);
+  if (!target) return 1;
+  var days = {};
+  (st.claims || []).forEach(function(c) {
+    if (!samePhn(c.phn, phn) || FAM.indexOf(String(c.fee || '').trim()) === -1) return;
+    var dn = ccuDayNum(c.date);
+    if (dn && dn < target) days[dn] = true;
+  });
+  var n = 1, chk = target - 1;
+  while (days[chk]) { n++; chk--; }
+  return n;
+}
+
+// v5.71: 1413 Day 1 | 1423 days 2–7 | 1433 days 8–30 | 1443 day 31+.
+function compFeeForDate(p, dateStr) {
+  if (!p) return '1413';
+  var n = icuEpisodeDayNum(p.phn, dateStr);
+  if (n === 1)  return '1413';
+  if (n <= 7)   return '1423';
+  if (n <= 30)  return '1433';
+  return '1443';
+}
+
+// v5.71: does this patient have a consult on dateFmt (any doctor)?
+var SAME_DAY_CONSULT_FEES = { '33010':1, '33012':1, '33005':1 };
+function sameDayClaimOf_(phn, dateFmt, feeSet, excludeId) {
+  return (st.claims || []).find(function(c) {
+    return samePhn(c.phn, phn) && c.date === dateFmt && feeSet[String(c.fee || '').trim()] &&
+           (!excludeId || String(c.id) !== String(excludeId));
+  }) || null;
+}
+
+// v5.71 (Kathryn): 1413 Day 1 needs ≥2 hrs at the bedside before midnight.
+// Start at/after 22:00 → decision pop-up; returns true when the save must stop.
+// onChange = what "Change to another code" does (open the consult form).
+function icuLateStartBlocked(start24, onAdjust, onChange) {
+  var m = /^(\d{1,2}):(\d{2})/.exec(String(start24 || ''));
+  if (!m || (parseInt(m[1], 10) * 60 + parseInt(m[2], 10)) < 22 * 60) return false;
+  var id = 'icu-late-modal';
+  var d = document.getElementById(id);
+  if (!d) {
+    d = document.createElement('div');
+    d.className = 'overlay top';
+    d.id = id;
+    d.style.zIndex = '10000';
+    document.body.appendChild(d);
+  }
+  d.innerHTML = '<div class="modal">' +
+    '<div class="modal-title">ICU comprehensive care &mdash; 1413</div>' +
+    '<div style="font-size:14px;line-height:1.45;margin-bottom:10px">2 hrs of care is required to bill a daily comprehensive icu code - adjust start time or change to another code</div>' +
+    '<div style="font-size:12px;color:var(--text3);margin-bottom:12px">Under 2 hrs before midnight: bill a 33010 consult with call-out fees today &mdash; the CCU daily tomorrow bills as 1411.</div>' +
+    '<button class="btn btn-p" style="width:100%;margin-bottom:8px" id="icu-late-adjust">Adjust start time</button>' +
+    '<button class="btn btn-s" style="width:100%" id="icu-late-change">Change to another code (consult 33010)</button>' +
+    '</div>';
+  d.classList.add('on');
+  document.getElementById('icu-late-adjust').onclick = function() {
+    d.classList.remove('on');
+    if (onAdjust) onAdjust();
+  };
+  document.getElementById('icu-late-change').onclick = function() {
+    d.classList.remove('on');
+    if (onChange) onChange();
+  };
+  return true;
+}
+
 function ccuFeeForDate(p, dateStr) {
-  var CCU_FEES = ['CCU_DAILY','1411','1421','1431'];
+  // v5.71: comprehensive (1413 family) days count toward the same episode.
+  var CCU_FEES = ['CCU_DAILY','1411','1421','1431'].concat(ICU_COMP_FEES);
   var target   = ccuDayNum(dateStr || TODAY);
   if (!target || !p) return '1411';
   var days = {};
@@ -6676,6 +6785,12 @@ function addClaim(p, fee, feeCode, units, date, loc, startTime, notes, endTime, 
   // A gap (no CCU from anyone) resets to day 1.
   if (fee === 'CCU_DAILY' || fee === '1411' || fee === '1421' || fee === '1431') {
     fee     = ccuFeeForDate(p, date);
+    feeCode = fee;
+    units   = 1;
+  }
+  // v5.71: comprehensive ICU care — band by the same CCU episode.
+  if (isIcuCompFee(fee)) {
+    fee     = compFeeForDate(p, date);
     feeCode = fee;
     units   = 1;
   }
@@ -6738,7 +6853,8 @@ function addClaim(p, fee, feeCode, units, date, loc, startTime, notes, endTime, 
   // v4.92: the combined-visit form's DELIBERATE second daily (33008 ×2 for an
   // unstable patient) passes allowSecondDaily to skip this guard — it was
   // silently blocking the second visit. Everything else is unchanged.
-  var _ccuFamily = ['CCU_DAILY','1411','1421','1431'];
+  // v5.71: comprehensive (1413 family) shares the one-per-patient-per-day block.
+  var _ccuFamily = ['CCU_DAILY','1411','1421','1431'].concat(ICU_COMP_FEES);
   var _isCCU = _ccuFamily.indexOf(c.fee) !== -1;
   var _dupClaim = null;
   // v4.94: an EXACT duplicate (same doctor, same patient, same day, same fee)
@@ -6751,7 +6867,7 @@ function addClaim(p, fee, feeCode, units, date, loc, startTime, notes, endTime, 
   // and a second CCU day is never a legitimate second service.)
   var _dupCheck = ((overrides.allowSecondDaily && c.fee === '33008') ||
                    (overrides.allowDuplicate && String(overrides.dupNote || '').trim() &&
-                    ['CCU_DAILY','1411','1421','1431'].indexOf(c.fee) === -1)) ? false :
+                    _ccuFamily.indexOf(c.fee) === -1)) ? false :
   st.claims.some(function(x) {
     if (!samePhn(x.phn, c.phn) || x.date !== c.date) return false;
     if (x.id === c.id) return false;
@@ -6803,6 +6919,24 @@ function addClaim(p, fee, feeCode, units, date, loc, startTime, notes, endTime, 
     // (dup_claim_allowed); this one puts it in the doctor's local log too.
     logChange(p, 'Second ' + c.fee + ' billed (duplicate)',
       c.date + ' at ' + (c.startTime || '(no time)') + ' — ' + c.notes);
+  }
+  // v5.71 (Kathryn): STATUS CHANGE NOTE — a CCU/ICU Day 1 code and a consult
+  // on the same date for this patient (either entered second) need a note
+  // justifying both. Asked here so every entry path (+Claim, Add Patient,
+  // CCU pill, combined daily, consult form) is covered. No note = not saved.
+  var _isDay1 = (c.fee === '1411' || c.fee === '1413');
+  var _pair = _isDay1
+    ? sameDayClaimOf_(c.phn, c.date, SAME_DAY_CONSULT_FEES)
+    : (SAME_DAY_CONSULT_FEES[c.fee] ? sameDayClaimOf_(c.phn, c.date, { '1411':1, '1413':1 }) : null);
+  if (_pair && !/status change/i.test(c.notes || '')) {
+    var _sn = window.prompt('Status change note — justify same day consult and CCU day 1 code (' +
+      _pair.fee + ' already billed ' + c.date + ')', '');
+    if (!_sn || !String(_sn).trim()) {
+      window._claimBlockedAt = Date.now();
+      showToast('Not saved — ' + c.fee + ' needs a status change note (same-day ' + _pair.fee + ')', 'error');
+      return null;
+    }
+    c.notes = 'Status change: ' + String(_sn).trim() + (c.notes ? ' | ' + c.notes : '');
   }
   st.claims.push(c);
   // v4.90 ATOMIC ADD-PATIENT: when the Add-Patient screen is building its
@@ -8460,6 +8594,12 @@ function wpAddClaim(btn) {
 
 // 06_claim_screen.js — Tap-patient claim screen controller
 // ═══════════════════════════════════════════════════════
+// v5.71 (2026-12-05, Kathryn): ICU COMPREHENSIVE CARE on the Other-claim form
+//   (+Claim and Add Patient). Picking 1413/1423/1433/1443 bills the band for
+//   that date's day of the CCU episode. Day 1 (1413): start time optional;
+//   a start at/after 22:00 → "2 hrs of care is required…" pop-up (adjust time /
+//   change to consult). A same-day CCU claim (1411…) is swapped for the
+//   comprehensive code after a confirm; already sent to MSP = blocked.
 // v5.42 (2026-10-25): RESTORED v5.29 (21/09) 01172 Sedation — start AND end
 //   time mandatory on the Other-claim form, units = 15-min ceiling. The 25/09
 //   quiet-saves upload (v5.32) was built from a pre-v5.29 copy and silently
@@ -8476,6 +8616,12 @@ function wpAddClaim(btn) {
 //     possible) the full window is billed and a reminder toast shown.
 //   - Exported fee code is the literal string '00081' (Crud writes all cells
 //     with '@' text format, so the leading zeros survive the Sheet + CSV).
+
+// ── v5.71: ICU comprehensive care (1413 family) ───────────────────
+var ICU_COMP_EXPLANATION = 'Critical care + ventilator management by you. ' +
+  'Day 1 (1413) needs ≥2 hrs at the bedside before midnight (start time optional). ' +
+  'Later days of the same CCU stay bill 1423 / 1433 / 1443 automatically. ' +
+  'Not for stable or monitoring-only patients.';
 
 // ── 00081 Emergency Bedside Care ───────────────────────────────────
 var EBC_CODE = '00081';
@@ -8674,6 +8820,16 @@ function selectFeeCode(code, desc) {
     }
     // 00081: surface the billing rule right under the fee-code picker.
     if (code === EBC_CODE && disp) disp.textContent = EBC_EXPLANATION;
+  } else if (isIcuCompFee(code)) {
+    // v5.71: ICU comprehensive — start time (Day 1), no end time, notes optional.
+    if (endWrap)  endWrap.style.display = 'none';
+    if (startLbl) startLbl.innerHTML = 'Start time <span style="font-size:10px;color:var(--text3)">(optional)</span>';
+    if (notesEl) {
+      notesEl.placeholder = 'Optional';
+      notesEl.style.cssText = '';
+      notesEl.removeAttribute('data-required');
+    }
+    if (disp) disp.textContent = ICU_COMP_EXPLANATION;
   } else if (code === SEDATION_CODE) {
     // v5.29: start/end mandatory to compute 15-min service units — notes
     // stay optional, this code has no MSP-mandated description requirement.
@@ -8905,6 +9061,18 @@ function updateOtherPreview() {
     extra += '<div style="font-size:11px;color:var(--text3);margin-top:3px">' + esc(EBC_EXPLANATION) + '</div>';
   }
 
+  // v5.71: ICU comprehensive — show which band this date bills.
+  if (isIcuCompFee(fee)) {
+    var _cp = (typeof _claimPid !== 'undefined' && _claimPid) ? getP(_claimPid) : null;
+    var _cdISO = (document.getElementById('oc-date') || {}).value || '';
+    if (_cp && _cdISO) {
+      var _cf = compFeeForDate(_cp, fmtD(parseISODate(_cdISO)));
+      extra = '<div class="cp-row" style="font-size:12px;margin-top:4px">This date bills <b>' + _cf +
+        '</b> ($' + (FEE_RATES[_cf] || 0).toFixed(2) + ')</div>';
+    }
+    extra += '<div style="font-size:11px;color:var(--text3);margin-top:3px">' + esc(ICU_COMP_EXPLANATION) + '</div>';
+  }
+
   // v5.29: 01172 Sedation — live 15-min-unit calculation from start/end times.
   if (fee === SEDATION_CODE) {
     var sS   = ocTime24('start');
@@ -8998,6 +9166,11 @@ function submitOtherClaimFor(p, alias, opts) {
     });
   }
 
+  // v5.71: ICU comprehensive care (1413 family).
+  if (isIcuCompFee(fee)) {
+    return _icuCompSubmit(p, pClone, alias, dateFmt, start, loc, notes);
+  }
+
   // v5.29: 01172 Sedation — units computed from the mandatory start/end
   // window (ceiling to the next 15-min period); no consult-split sheet
   // (that's an 00081-specific MSP rule that doesn't apply here).
@@ -9040,6 +9213,48 @@ function submitOtherClaimFor(p, alias, opts) {
   var result  = addClaim(pClone, fee, fee, 1, dateFmt, loc, start, notes, endTime || '', alias);
   if (!result) return false;  // dedup blocked — stay on form, error toast visible
   sv('claims', st.claims);
+  return true;
+}
+
+// ── v5.71: ICU comprehensive submit ───────────────────────────────
+// Band from the patient's CCU episode; Day 1 needs a start time before 22:00;
+// a same-day CCU claim (any doctor, not yet sent) is swapped after a confirm.
+function _icuCompSwitchToConsult() {
+  var ap = document.getElementById('ap-claim-area');
+  if (ap && ap.querySelector('#oc-fee') && typeof apSelectClaimType === 'function') apSelectClaimType('consult');
+  else if (typeof selCT === 'function') selCT('consult');
+}
+function _icuCompFocusStart() {
+  var se = document.getElementById('oc-start');
+  if (se) { se.style.cssText = 'border:1.5px solid var(--red-t);background:var(--red-bg)'; se.focus(); }
+}
+function _icuCompSubmit(p, pClone, alias, dateFmt, start, loc, notes) {
+  var cf = compFeeForDate(p, dateFmt);
+  // Start time is optional (Kathryn 2026-12-05); a start at/after 22:00 on Day 1
+  // still brings up the 2-hr decision pop-up.
+  if (cf === '1413' && start) {
+    if (icuLateStartBlocked(start, _icuCompFocusStart, _icuCompSwitchToConsult)) return false;
+  }
+  var CCU_SET = { 'CCU_DAILY':1, '1411':1, '1421':1, '1431':1, '1441':1 };
+  var old = sameDayClaimOf_(p.phn, dateFmt, CCU_SET);
+  if (old) {
+    if (parseBool(old.submitted)) {
+      showToast(old.fee + ' on ' + dateFmt + ' was already sent to MSP — change it in iClinic, not here', 'error');
+      return false;
+    }
+    if (!confirm('Replace ' + old.fee + ' (' + (old.alias || '?') + ') on ' + dateFmt +
+                 ' with ' + cf + ' ICU comprehensive care?')) return false;
+    st.claims = st.claims.filter(function(x) { return String(x.id) !== String(old.id); });
+  }
+  var r = addClaim(pClone, cf, cf, 1, dateFmt, loc, cf === '1413' ? start : (start || ''), notes, '', alias);
+  if (!r) {
+    if (old) st.claims.push(old);              // put the CCU claim back — nothing changed
+    sv('claims', st.claims);
+    return false;
+  }
+  if (old && SHEETS_URL) push('deleteClaim', { id: old.id });
+  sv('claims', st.claims);
+  if (old) logChange(p, 'CCU swapped for ICU comprehensive', old.fee + ' → ' + cf + ' on ' + dateFmt);
   return true;
 }
 
@@ -9263,6 +9478,7 @@ function backToRoundsFromClaim() {
 }
 
 // ── 06b_discharged.js ──
+// v5.71 (2026-12-05): ICU comprehensive 1413–1443 count as inpatient (CCU) claims.
 // ═══════════════════════════════════════════════════════
 // v5.38 (2026-10-22): "📄 Consult" button (cpdfRowBtn, 13d_consult_pdf.js)
 //   on Discharged rows and Archive search rows for phone-consult patients —
@@ -9685,7 +9901,8 @@ function openClaimFromDischarged(pid) {
 // one daily / CCU claim on file. A patient whose whole history is phone
 // advice (10001) must never see this prompt.
 var _READMIT_INPATIENT_FEES = {
-  '33008':1, '33006':1, 'CCU_DAILY':1, '1411':1, '1421':1, '1431':1, '1441':1
+  '33008':1, '33006':1, 'CCU_DAILY':1, '1411':1, '1421':1, '1431':1, '1441':1,
+  '1413':1, '1423':1, '1433':1, '1443':1          // v5.71 ICU comprehensive
 };
 
 function needsReadmitConfirm(p) {
@@ -9837,6 +10054,7 @@ function _doRestoreCommit(pid, list, mode, isoDate) {
 // 06c_patient_summary.js — Patient summary "baseball card"
 // Shows patient demographics + all claims chronologically.
 // Opens as a bottom sheet modal.
+// v5.71 (2026-12-05): ICU comprehensive 1413–1443 shown/coloured as CCU.
 // ═══════════════════════════════════════════════════════
 
 // ── Patient Notes — free-text clinical narrative per patient ────────────
@@ -10386,7 +10604,7 @@ function _ptSummaryListHTML(p, claims) {
       var feeLabel = getFeeLabel(c.fee);
       var dxLabel  = icdShortLabel(c.icd);
       if (dxLabel.length > 45) dxLabel = dxLabel.slice(0, 42) + '…';
-      var isCCU = c.fee === 'CCU_DAILY' || c.fee === '1411' || c.fee === '1421' || c.fee === '1431';
+      var isCCU = c.fee === 'CCU_DAILY' || c.fee === '1411' || c.fee === '1421' || c.fee === '1431' || isIcuCompFee(c.fee);
       var isPhone  = isPhoneAdviceClaim(c);   // PhoneAdvice web-form / phone consult
       var feeMeta  = FEES.find(function(f) { return f.code === c.fee; });
       // Phone consults get a dark-blue chip so they stand out from in-person
@@ -10456,7 +10674,7 @@ function _cvGapRuleForPatient(p) {
   (st.claims || []).forEach(function(c) {
     if (!c.phn || !p.phn || !samePhn(c.phn, p.phn)) return;
     var fee = String(c.fee || '').trim();
-    if (fee === '1411' || fee === '1421' || fee === '1431' || fee === 'CCU_DAILY') hasCcu = true;
+    if (fee === '1411' || fee === '1421' || fee === '1431' || fee === 'CCU_DAILY' || isIcuCompFee(fee)) hasCcu = true;
   });
   var ccuWards = ['CCU','CSICU','ICUA','ICUB','ICUD'];
   if (p.care === 'ccu' || hasCcu || ccuWards.indexOf(p.ward) !== -1) return 'ccu';
@@ -10529,7 +10747,7 @@ function _cvDayTypes(dayClaims) {
     // Consults (full / limited / emergency / prolonged counselling)
     else if (c.fee === '33010' || c.fee === '33012' || c.fee === '33005' || c.fee === '33014') has.consult = true;
     // CCU bands (raw tap + days 1 / 2-7 / 8-30 / 31+)
-    else if (c.fee === 'CCU_DAILY' || c.fee === '1411' || c.fee === '1421' || c.fee === '1431' || c.fee === '1441') has.ccu = true;
+    else if (c.fee === 'CCU_DAILY' || c.fee === '1411' || c.fee === '1421' || c.fee === '1431' || c.fee === '1441' || isIcuCompFee(c.fee)) has.ccu = true;
     // Directive visit
     else if (c.fee === '33006') has.directive = true;
     // 33008 is both daily AND combined daily — differentiate by note presence
@@ -10949,7 +11167,7 @@ function _cvShowDayDetails(pid, dateStr, dayClaims) {
     // Match calendar legend: Consult=yellow, Daily=green, Combined=teal, Directive=skyblue, CCU=red, Modifier=blue, Procedure=purple, Discharge plan=green
     if (c.fee === '33010' || c.fee === '33012' || c.fee === '33014') typeColor = '#5a2700';            // consult yellow
     else if (c.fee === '33005')                                       typeColor = 'var(--red-t)';       // emergency consult
-    else if (c.fee === 'CCU_DAILY' || c.fee === '1411' || c.fee === '1421' || c.fee === '1431' || c.fee === '1441') typeColor = 'var(--red-t)'; // CCU
+    else if (c.fee === 'CCU_DAILY' || c.fee === '1411' || c.fee === '1421' || c.fee === '1431' || c.fee === '1441' || isIcuCompFee(c.fee)) typeColor = 'var(--red-t)'; // CCU
     else if (c.fee === '33006')                                       typeColor = '#002461';            // directive sky-blue
     else if (c.fee === '33008' && c.notes)                            typeColor = 'var(--teal-t)';      // combined daily
     else if (c.fee === '33008')                                       typeColor = 'var(--green-t)';     // daily
@@ -13452,6 +13670,21 @@ function submitConsultClaims(p, alias, locOverride) {
     : _ccfppMerge(userNote, ccfppPreviewNote(p, alias, dateISO, dateFmt, start, end));
   if (_noMostMark) ccNote = _ccfppMerge(ccNote, _noMostMark);   // v5.69
 
+  // v5.71 (Kathryn): same-day CCU/ICU Day 1 (1411/1413) already billed for
+  // this patient → status change note required BEFORE anything is created
+  // (asked here, not in addClaim, so a Cancel can't leave a MOST/call-out
+  // behind without its consult). addClaim sees "Status change" and won't ask again.
+  var _d1 = sameDayClaimOf_(p.phn, dateFmt, { '1411':1, '1413':1 });
+  if (_d1) {
+    var _sn = window.prompt('Status change note — justify same day consult and CCU day 1 code (' +
+      _d1.fee + ' already billed ' + dateFmt + ')', '');
+    if (!_sn || !String(_sn).trim()) {
+      showToast('Not saved — consult needs a status change note (same-day ' + _d1.fee + ')', 'error');
+      return false;
+    }
+    ccNote = _ccfppMerge('Status change: ' + String(_sn).trim(), ccNote);
+  }
+
   // Base consult — doctor's note + CCFPP (v4.49b: stamped on 33010/33012 too)
   var consultRow = addClaim(p, code, code, 1, dateFmt, loc, start, ccNote, end, alias, ov);
 
@@ -14314,6 +14547,11 @@ function submitCCU(isDuplicate) {
 // 09_patient.js — Add patient (Step 1), sticker/Meditech
 //                 chart photo OCR, ward/room selectors
 // ═══════════════════════════════════════════════════════
+// v5.71 (2026-12-05, Kathryn): CCU Admit gains an "Add vent care" tick box —
+//   ticked = ICU comprehensive care (1413, or the band for that day of the
+//   stay) instead of 1411, with an optional start time. Validation (before
+//   anything is saved): Day 1 start at/after 22:00 → "2 hrs of care is
+//   required…" pop-up; the same check runs for 1413 picked under Other claim.
 // v5.42 (2026-10-25): RESTORES THE PRIVATE-PAY INTAKE CODE (25/09, v5.33)
 //        that the v5.38 upload of this file silently removed — it was built
 //        from a stale copy. Symptom: the Edit Patient pencil did nothing
@@ -14764,7 +15002,7 @@ async function _mergeAndReadmit() {
         var caNotes   = (document.getElementById('ap-ca-notes') || {}).value || '';
         if (caDateISO) {
           var caDateFmt = fmtD(parseISODate(caDateISO));
-          addClaim(p, '1411', '1411', 1, caDateFmt, billingLoc, null, caNotes, null, cAlias);
+          apCcuAdmitClaim_(p, caDateFmt, billingLoc, caNotes, cAlias);   // v5.71
         }
       } else if (_apClaimType === 'other') {
         var ocLocEl = document.getElementById('oc-loc');
@@ -15544,12 +15782,66 @@ function buildApCCUAdmitArea() {
   // the shared buildIcdRefCard (cb-* ids) — same as every other claim form.
   var h = '';
   h += '<label>Date</label><input type="date" id="ap-ca-date">';
+  // v5.71: Add vent care → ICU comprehensive care (1413) instead of 1411.
+  h += '<label style="display:flex;align-items:center;gap:8px;margin-top:6px;font-size:14px">' +
+       '<input type="checkbox" id="ap-ca-vent" onchange="apCaVentToggle()" style="width:18px;height:18px">' +
+       'Add vent care <span style="font-size:11px;color:var(--text3)">(ICU comprehensive 1413 instead of 1411)</span></label>';
+  h += '<div id="ap-ca-vent-wrap" style="display:none;margin-top:4px">' +
+       '<label>Start time <span style="font-size:10px;color:var(--text3)">(optional)</span></label>' +
+       '<input type="time" id="ap-ca-start">' +
+       '<div style="font-size:11px;color:var(--text3);margin-top:3px">' + esc(ICU_COMP_EXPLANATION) + '</div></div>';
   h += '<label style="margin-top:4px">Notes <span style="font-size:10px;color:var(--text3)">(optional)</span></label>';
   h += '<textarea id="ap-ca-notes" rows="2" placeholder="Optional" autocorrect="off" style="width:100%;padding:8px;border:.5px solid var(--border2);border-radius:var(--rsm);font-size:14px;font-family:inherit;resize:vertical;margin-bottom:6px"></textarea>';
   h += buildIcdRefCard({});
   return h;
 }
 
+
+// v5.71: show/hide the start time for Add vent care.
+function apCaVentToggle() {
+  var on = !!((document.getElementById('ap-ca-vent') || {}).checked);
+  var w = document.getElementById('ap-ca-vent-wrap');
+  if (w) w.style.display = on ? 'block' : 'none';
+}
+// v5.71: the CCU-admit claim — 1411, or ICU comprehensive when vent is ticked.
+function apCcuAdmitClaim_(p, caDateFmt, billingLoc, caNotes, cAlias) {
+  var vent = !!((document.getElementById('ap-ca-vent') || {}).checked);
+  if (!vent) return addClaim(p, '1411', '1411', 1, caDateFmt, billingLoc, null, caNotes, null, cAlias);
+  var start = (document.getElementById('ap-ca-start') || {}).value || '';
+  var CCU_SET = { 'CCU_DAILY':1, '1411':1, '1421':1, '1431':1, '1441':1 };
+  var old = sameDayClaimOf_(p.phn, caDateFmt, CCU_SET);
+  if (old && !parseBool(old.submitted)) {
+    st.claims = st.claims.filter(function(x) { return String(x.id) !== String(old.id); });
+    if (SHEETS_URL) push('deleteClaim', { id: old.id });
+    showToast(old.fee + ' on ' + caDateFmt + ' replaced by ICU comprehensive care');
+  }
+  return addClaim(p, '1413', '1413', 1, caDateFmt, billingLoc, start, caNotes, null, cAlias);
+}
+// v5.71: Add-Patient validation for ICU comprehensive Day 1. Returns true
+// when the save must stop (missing start → caller's missing list; late start
+// → decision pop-up shown here).
+function apIcuCompCheck_(phn, addMissing) {
+  var dateISO, start, startId;
+  if (_apClaimType === 'ccu-admit' && (document.getElementById('ap-ca-vent') || {}).checked) {
+    dateISO = (document.getElementById('ap-ca-date') || {}).value || '';
+    start   = (document.getElementById('ap-ca-start') || {}).value || '';
+    startId = 'ap-ca-start';
+  } else if (_apClaimType === 'other' && isIcuCompFee(gv('oc-fee'))) {
+    dateISO = (document.getElementById('oc-date') || {}).value || '';
+    start   = ocTime24('start');
+    startId = 'oc-start';
+  } else {
+    return false;
+  }
+  if (!dateISO) return false;                       // 'date' already reported
+  if (compFeeForDate({ phn: phn }, fmtD(parseISODate(dateISO))) !== '1413') return false;
+  var focus = function() {
+    var el = document.getElementById(startId);
+    if (el) { el.style.cssText = 'border:1.5px solid var(--red-t);background:var(--red-bg)'; el.focus(); }
+  };
+  if (!start) return false;                         // optional (Kathryn 2026-12-05)
+  return icuLateStartBlocked(start, focus, function() { apSelectClaimType('consult'); });
+}
 
 function apSexPill(val) {
   var hid = document.getElementById('f-sex');
@@ -15839,6 +16131,8 @@ async function apSubmit(addToList, _skipDupCheck) {
     if (!gv('oc-fee')) addMissing.push('fee');
     if (!(document.getElementById('oc-date') || {}).value) addMissing.push('date');
   }
+  // v5.71: ICU comprehensive Day 1 — start time + the 22:00 decision pop-up.
+  if (apIcuCompCheck_(phn, addMissing)) return;
 
   // v4.11 NEW: When adding to the rounds list, the location card must be
   // fully filled in. Users have been skipping ward/role/list and landing on
@@ -16139,7 +16433,7 @@ async function apSubmit(addToList, _skipDupCheck) {
         var caNotes   = (document.getElementById('ap-ca-notes') || {}).value || '';
         if (caDateISO) {
           var caDateFmt = fmtD(parseISODate(caDateISO));
-          addClaim(p, '1411', '1411', 1, caDateFmt, billingLoc, null, caNotes, null, cAlias);
+          apCcuAdmitClaim_(p, caDateFmt, billingLoc, caNotes, cAlias);   // v5.71
         }
       } else if (_apClaimType === 'other') {
         var ocLocEl = document.getElementById('oc-loc');
@@ -18134,6 +18428,7 @@ async function ppDocUploadPending(prefix, p) {
 }
 // 10_location.js — Location change screen + discharge modal
 //
+// v5.71 (2026-12-05): ICU comprehensive 1413–1443 count as MRP-type claims.
 // v5.58 (2026-11-17, Kathryn): off-service one-tap "Remove from list" —
 //   _dischQuickRemove(p) / _offSvcRemove(pid). See _cvProceedDischarge.
 // ═══════════════════════════════════════════════════════
@@ -18688,7 +18983,8 @@ function _dischFinalize(pid) {
 //   - Cardiology is NOT the MRP (same test as the discharge gap gate)
 //   - no MRP-type claim this stay: 33008, CCU 1411/1421/1431/1441, CCU_DAILY
 // Anything else keeps the full discharge pathway.
-var DQ_MRP_FEES = { '33008':1, '1411':1, '1421':1, '1431':1, '1441':1, 'CCU_DAILY':1 };
+var DQ_MRP_FEES = { '33008':1, '1411':1, '1421':1, '1431':1, '1441':1, 'CCU_DAILY':1,
+                    '1413':1, '1423':1, '1433':1, '1443':1 };   // v5.71 ICU comprehensive
 function _dischQuickRemove(p) {
   if (!p || p.list !== 'off') return false;
   if (p.role === 'mrp' || p.mrp === 'Cardiology') return false;
@@ -26436,5 +26732,5 @@ function dbgCopyLast() {
 <div id="sync-guard">
   <div class="sync-guard-banner"><span class="sg-spin"></span>Refreshing latest patient data&#8230;</div>
 </div>
-<script>var BUILD_HASH = "57b3acc3efe2";</script></body>
+<script>var BUILD_HASH = "6f677a92f939";</script></body>
 </html>
