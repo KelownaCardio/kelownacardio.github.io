@@ -1065,6 +1065,21 @@ function submitConsultClaims(p, alias, locOverride) {
     : _ccfppMerge(userNote, ccfppPreviewNote(p, alias, dateISO, dateFmt, start, end));
   if (_noMostMark) ccNote = _ccfppMerge(ccNote, _noMostMark);   // v5.69
 
+  // v5.71 (Kathryn): same-day CCU/ICU Day 1 (1411/1413) already billed for
+  // this patient → status change note required BEFORE anything is created
+  // (asked here, not in addClaim, so a Cancel can't leave a MOST/call-out
+  // behind without its consult). addClaim sees "Status change" and won't ask again.
+  var _d1 = sameDayClaimOf_(p.phn, dateFmt, { '1411':1, '1413':1 });
+  if (_d1) {
+    var _sn = window.prompt('Status change note — justify same day consult and CCU day 1 code (' +
+      _d1.fee + ' already billed ' + dateFmt + ')', '');
+    if (!_sn || !String(_sn).trim()) {
+      showToast('Not saved — consult needs a status change note (same-day ' + _d1.fee + ')', 'error');
+      return false;
+    }
+    ccNote = _ccfppMerge('Status change: ' + String(_sn).trim(), ccNote);
+  }
+
   // Base consult — doctor's note + CCFPP (v4.49b: stamped on 33010/33012 too)
   var consultRow = addClaim(p, code, code, 1, dateFmt, loc, start, ccNote, end, alias, ov);
 

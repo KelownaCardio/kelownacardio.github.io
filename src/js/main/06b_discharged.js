@@ -1,4 +1,5 @@
 // ── 06b_discharged.js ──
+// v5.71 (2026-12-05): ICU comprehensive 1413–1443 count as inpatient (CCU) claims.
 // ═══════════════════════════════════════════════════════
 // v5.38 (2026-10-22): "📄 Consult" button (cpdfRowBtn, 13d_consult_pdf.js)
 //   on Discharged rows and Archive search rows for phone-consult patients —
@@ -421,7 +422,8 @@ function openClaimFromDischarged(pid) {
 // one daily / CCU claim on file. A patient whose whole history is phone
 // advice (10001) must never see this prompt.
 var _READMIT_INPATIENT_FEES = {
-  '33008':1, '33006':1, 'CCU_DAILY':1, '1411':1, '1421':1, '1431':1, '1441':1
+  '33008':1, '33006':1, 'CCU_DAILY':1, '1411':1, '1421':1, '1431':1, '1441':1,
+  '1413':1, '1423':1, '1433':1, '1443':1          // v5.71 ICU comprehensive
 };
 
 function needsReadmitConfirm(p) {

@@ -1,6 +1,19 @@
 // 04_billing.js — Modifier logic, BC stat holidays,
 //                 CCU consolidation, directive weekly limit
 // ═══════════════════════════════════════════════════════
+// v5.71 (2026-12-05, Kathryn): ICU COMPREHENSIVE CARE (1413 family).
+//   - ICU_COMP_FEES 1413/1423/1433/1443. compFeeForDate() bands by the SAME
+//     per-patient CCU episode as 1411 (any doctor; a 1-day gap resets).
+//     ccuFeeForDate() now also counts comprehensive days, so a CCU daily the
+//     day after a 1413 bills 1421 (Day 1 already paid), and vice versa.
+//   - addClaim: comprehensive codes banded like CCU; one CCU-or-comprehensive
+//     claim per patient per date (cross-doctor hard block, same as CCU).
+//   - STATUS CHANGE NOTE: a Day 1 code (1411 or 1413) on the same date as a
+//     consult (33010/33012/33005) for that patient — whichever is entered
+//     second — asks "justify same day consult and ccu day 1 code"; no note =
+//     not saved. The note is put on the claim's notes (goes to MSP).
+//   - icuLateStartBlocked(): 1413 Day 1 starting at/after 22:00 → decision
+//     pop-up (adjust start time / change to a consult).
 // v5.56 (2026-11-16, Kathryn): PHONE ADVICE ≠ SEEN. claimedToday() now
 //   ignores 10001 / 10002 claims (78711 still counts), so a patient whose only claim
 //   today is phone advice no longer turns green. Same function also drives
@@ -716,8 +729,83 @@ function dmyAddDays(dateObj, n) {
   return pad(t.getDate()) + '/' + pad(t.getMonth() + 1) + '/' + t.getFullYear();
 }
 
+// v5.71: comprehensive (ventilated) ICU care — same episode as CCU.
+var ICU_COMP_FEES = ['1413','1423','1433','1443'];
+function isIcuCompFee(f) { return ICU_COMP_FEES.indexOf(String(f || '').trim()) !== -1; }
+
+// v5.71: 1-based day number of dateStr within the patient's CCU episode —
+// consecutive prior calendar days with a CCU OR comprehensive claim (any doctor).
+function icuEpisodeDayNum(phn, dateStr) {
+  var FAM = ['CCU_DAILY','1411','1421','1431','1441'].concat(ICU_COMP_FEES);
+  var target = ccuDayNum(dateStr || TODAY);
+  if (!target) return 1;
+  var days = {};
+  (st.claims || []).forEach(function(c) {
+    if (!samePhn(c.phn, phn) || FAM.indexOf(String(c.fee || '').trim()) === -1) return;
+    var dn = ccuDayNum(c.date);
+    if (dn && dn < target) days[dn] = true;
+  });
+  var n = 1, chk = target - 1;
+  while (days[chk]) { n++; chk--; }
+  return n;
+}
+
+// v5.71: 1413 Day 1 | 1423 days 2–7 | 1433 days 8–30 | 1443 day 31+.
+function compFeeForDate(p, dateStr) {
+  if (!p) return '1413';
+  var n = icuEpisodeDayNum(p.phn, dateStr);
+  if (n === 1)  return '1413';
+  if (n <= 7)   return '1423';
+  if (n <= 30)  return '1433';
+  return '1443';
+}
+
+// v5.71: does this patient have a consult on dateFmt (any doctor)?
+var SAME_DAY_CONSULT_FEES = { '33010':1, '33012':1, '33005':1 };
+function sameDayClaimOf_(phn, dateFmt, feeSet, excludeId) {
+  return (st.claims || []).find(function(c) {
+    return samePhn(c.phn, phn) && c.date === dateFmt && feeSet[String(c.fee || '').trim()] &&
+           (!excludeId || String(c.id) !== String(excludeId));
+  }) || null;
+}
+
+// v5.71 (Kathryn): 1413 Day 1 needs ≥2 hrs at the bedside before midnight.
+// Start at/after 22:00 → decision pop-up; returns true when the save must stop.
+// onChange = what "Change to another code" does (open the consult form).
+function icuLateStartBlocked(start24, onAdjust, onChange) {
+  var m = /^(\d{1,2}):(\d{2})/.exec(String(start24 || ''));
+  if (!m || (parseInt(m[1], 10) * 60 + parseInt(m[2], 10)) < 22 * 60) return false;
+  var id = 'icu-late-modal';
+  var d = document.getElementById(id);
+  if (!d) {
+    d = document.createElement('div');
+    d.className = 'overlay top';
+    d.id = id;
+    d.style.zIndex = '10000';
+    document.body.appendChild(d);
+  }
+  d.innerHTML = '<div class="modal">' +
+    '<div class="modal-title">ICU comprehensive care &mdash; 1413</div>' +
+    '<div style="font-size:14px;line-height:1.45;margin-bottom:10px">2 hrs of care is required to bill a daily comprehensive icu code - adjust start time or change to another code</div>' +
+    '<div style="font-size:12px;color:var(--text3);margin-bottom:12px">Under 2 hrs before midnight: bill a 33010 consult with call-out fees today &mdash; the CCU daily tomorrow bills as 1411.</div>' +
+    '<button class="btn btn-p" style="width:100%;margin-bottom:8px" id="icu-late-adjust">Adjust start time</button>' +
+    '<button class="btn btn-s" style="width:100%" id="icu-late-change">Change to another code (consult 33010)</button>' +
+    '</div>';
+  d.classList.add('on');
+  document.getElementById('icu-late-adjust').onclick = function() {
+    d.classList.remove('on');
+    if (onAdjust) onAdjust();
+  };
+  document.getElementById('icu-late-change').onclick = function() {
+    d.classList.remove('on');
+    if (onChange) onChange();
+  };
+  return true;
+}
+
 function ccuFeeForDate(p, dateStr) {
-  var CCU_FEES = ['CCU_DAILY','1411','1421','1431'];
+  // v5.71: comprehensive (1413 family) days count toward the same episode.
+  var CCU_FEES = ['CCU_DAILY','1411','1421','1431'].concat(ICU_COMP_FEES);
   var target   = ccuDayNum(dateStr || TODAY);
   if (!target || !p) return '1411';
   var days = {};
@@ -770,6 +858,12 @@ function addClaim(p, fee, feeCode, units, date, loc, startTime, notes, endTime, 
   // A gap (no CCU from anyone) resets to day 1.
   if (fee === 'CCU_DAILY' || fee === '1411' || fee === '1421' || fee === '1431') {
     fee     = ccuFeeForDate(p, date);
+    feeCode = fee;
+    units   = 1;
+  }
+  // v5.71: comprehensive ICU care — band by the same CCU episode.
+  if (isIcuCompFee(fee)) {
+    fee     = compFeeForDate(p, date);
     feeCode = fee;
     units   = 1;
   }
@@ -832,7 +926,8 @@ function addClaim(p, fee, feeCode, units, date, loc, startTime, notes, endTime, 
   // v4.92: the combined-visit form's DELIBERATE second daily (33008 ×2 for an
   // unstable patient) passes allowSecondDaily to skip this guard — it was
   // silently blocking the second visit. Everything else is unchanged.
-  var _ccuFamily = ['CCU_DAILY','1411','1421','1431'];
+  // v5.71: comprehensive (1413 family) shares the one-per-patient-per-day block.
+  var _ccuFamily = ['CCU_DAILY','1411','1421','1431'].concat(ICU_COMP_FEES);
   var _isCCU = _ccuFamily.indexOf(c.fee) !== -1;
   var _dupClaim = null;
   // v4.94: an EXACT duplicate (same doctor, same patient, same day, same fee)
@@ -845,7 +940,7 @@ function addClaim(p, fee, feeCode, units, date, loc, startTime, notes, endTime, 
   // and a second CCU day is never a legitimate second service.)
   var _dupCheck = ((overrides.allowSecondDaily && c.fee === '33008') ||
                    (overrides.allowDuplicate && String(overrides.dupNote || '').trim() &&
-                    ['CCU_DAILY','1411','1421','1431'].indexOf(c.fee) === -1)) ? false :
+                    _ccuFamily.indexOf(c.fee) === -1)) ? false :
   st.claims.some(function(x) {
     if (!samePhn(x.phn, c.phn) || x.date !== c.date) return false;
     if (x.id === c.id) return false;
@@ -897,6 +992,24 @@ function addClaim(p, fee, feeCode, units, date, loc, startTime, notes, endTime, 
     // (dup_claim_allowed); this one puts it in the doctor's local log too.
     logChange(p, 'Second ' + c.fee + ' billed (duplicate)',
       c.date + ' at ' + (c.startTime || '(no time)') + ' — ' + c.notes);
+  }
+  // v5.71 (Kathryn): STATUS CHANGE NOTE — a CCU/ICU Day 1 code and a consult
+  // on the same date for this patient (either entered second) need a note
+  // justifying both. Asked here so every entry path (+Claim, Add Patient,
+  // CCU pill, combined daily, consult form) is covered. No note = not saved.
+  var _isDay1 = (c.fee === '1411' || c.fee === '1413');
+  var _pair = _isDay1
+    ? sameDayClaimOf_(c.phn, c.date, SAME_DAY_CONSULT_FEES)
+    : (SAME_DAY_CONSULT_FEES[c.fee] ? sameDayClaimOf_(c.phn, c.date, { '1411':1, '1413':1 }) : null);
+  if (_pair && !/status change/i.test(c.notes || '')) {
+    var _sn = window.prompt('Status change note — justify same day consult and CCU day 1 code (' +
+      _pair.fee + ' already billed ' + c.date + ')', '');
+    if (!_sn || !String(_sn).trim()) {
+      window._claimBlockedAt = Date.now();
+      showToast('Not saved — ' + c.fee + ' needs a status change note (same-day ' + _pair.fee + ')', 'error');
+      return null;
+    }
+    c.notes = 'Status change: ' + String(_sn).trim() + (c.notes ? ' | ' + c.notes : '');
   }
   st.claims.push(c);
   // v4.90 ATOMIC ADD-PATIENT: when the Add-Patient screen is building its

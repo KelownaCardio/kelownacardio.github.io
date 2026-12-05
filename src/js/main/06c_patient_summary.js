@@ -1,6 +1,7 @@
 // 06c_patient_summary.js — Patient summary "baseball card"
 // Shows patient demographics + all claims chronologically.
 // Opens as a bottom sheet modal.
+// v5.71 (2026-12-05): ICU comprehensive 1413–1443 shown/coloured as CCU.
 // ═══════════════════════════════════════════════════════
 
 // ── Patient Notes — free-text clinical narrative per patient ────────────
@@ -550,7 +551,7 @@ function _ptSummaryListHTML(p, claims) {
       var feeLabel = getFeeLabel(c.fee);
       var dxLabel  = icdShortLabel(c.icd);
       if (dxLabel.length > 45) dxLabel = dxLabel.slice(0, 42) + '…';
-      var isCCU = c.fee === 'CCU_DAILY' || c.fee === '1411' || c.fee === '1421' || c.fee === '1431';
+      var isCCU = c.fee === 'CCU_DAILY' || c.fee === '1411' || c.fee === '1421' || c.fee === '1431' || isIcuCompFee(c.fee);
       var isPhone  = isPhoneAdviceClaim(c);   // PhoneAdvice web-form / phone consult
       var feeMeta  = FEES.find(function(f) { return f.code === c.fee; });
       // Phone consults get a dark-blue chip so they stand out from in-person
@@ -620,7 +621,7 @@ function _cvGapRuleForPatient(p) {
   (st.claims || []).forEach(function(c) {
     if (!c.phn || !p.phn || !samePhn(c.phn, p.phn)) return;
     var fee = String(c.fee || '').trim();
-    if (fee === '1411' || fee === '1421' || fee === '1431' || fee === 'CCU_DAILY') hasCcu = true;
+    if (fee === '1411' || fee === '1421' || fee === '1431' || fee === 'CCU_DAILY' || isIcuCompFee(fee)) hasCcu = true;
   });
   var ccuWards = ['CCU','CSICU','ICUA','ICUB','ICUD'];
   if (p.care === 'ccu' || hasCcu || ccuWards.indexOf(p.ward) !== -1) return 'ccu';
@@ -693,7 +694,7 @@ function _cvDayTypes(dayClaims) {
     // Consults (full / limited / emergency / prolonged counselling)
     else if (c.fee === '33010' || c.fee === '33012' || c.fee === '33005' || c.fee === '33014') has.consult = true;
     // CCU bands (raw tap + days 1 / 2-7 / 8-30 / 31+)
-    else if (c.fee === 'CCU_DAILY' || c.fee === '1411' || c.fee === '1421' || c.fee === '1431' || c.fee === '1441') has.ccu = true;
+    else if (c.fee === 'CCU_DAILY' || c.fee === '1411' || c.fee === '1421' || c.fee === '1431' || c.fee === '1441' || isIcuCompFee(c.fee)) has.ccu = true;
     // Directive visit
     else if (c.fee === '33006') has.directive = true;
     // 33008 is both daily AND combined daily — differentiate by note presence
@@ -1113,7 +1114,7 @@ function _cvShowDayDetails(pid, dateStr, dayClaims) {
     // Match calendar legend: Consult=yellow, Daily=green, Combined=teal, Directive=skyblue, CCU=red, Modifier=blue, Procedure=purple, Discharge plan=green
     if (c.fee === '33010' || c.fee === '33012' || c.fee === '33014') typeColor = '#5a2700';            // consult yellow
     else if (c.fee === '33005')                                       typeColor = 'var(--red-t)';       // emergency consult
-    else if (c.fee === 'CCU_DAILY' || c.fee === '1411' || c.fee === '1421' || c.fee === '1431' || c.fee === '1441') typeColor = 'var(--red-t)'; // CCU
+    else if (c.fee === 'CCU_DAILY' || c.fee === '1411' || c.fee === '1421' || c.fee === '1431' || c.fee === '1441' || isIcuCompFee(c.fee)) typeColor = 'var(--red-t)'; // CCU
     else if (c.fee === '33006')                                       typeColor = '#002461';            // directive sky-blue
     else if (c.fee === '33008' && c.notes)                            typeColor = 'var(--teal-t)';      // combined daily
     else if (c.fee === '33008')                                       typeColor = 'var(--green-t)';     // daily

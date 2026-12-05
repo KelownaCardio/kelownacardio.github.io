@@ -1,5 +1,11 @@
 // 06_claim_screen.js — Tap-patient claim screen controller
 // ═══════════════════════════════════════════════════════
+// v5.71 (2026-12-05, Kathryn): ICU COMPREHENSIVE CARE on the Other-claim form
+//   (+Claim and Add Patient). Picking 1413/1423/1433/1443 bills the band for
+//   that date's day of the CCU episode. Day 1 (1413): start time optional;
+//   a start at/after 22:00 → "2 hrs of care is required…" pop-up (adjust time /
+//   change to consult). A same-day CCU claim (1411…) is swapped for the
+//   comprehensive code after a confirm; already sent to MSP = blocked.
 // v5.42 (2026-10-25): RESTORED v5.29 (21/09) 01172 Sedation — start AND end
 //   time mandatory on the Other-claim form, units = 15-min ceiling. The 25/09
 //   quiet-saves upload (v5.32) was built from a pre-v5.29 copy and silently
@@ -16,6 +22,12 @@
 //     possible) the full window is billed and a reminder toast shown.
 //   - Exported fee code is the literal string '00081' (Crud writes all cells
 //     with '@' text format, so the leading zeros survive the Sheet + CSV).
+
+// ── v5.71: ICU comprehensive care (1413 family) ───────────────────
+var ICU_COMP_EXPLANATION = 'Critical care + ventilator management by you. ' +
+  'Day 1 (1413) needs ≥2 hrs at the bedside before midnight (start time optional). ' +
+  'Later days of the same CCU stay bill 1423 / 1433 / 1443 automatically. ' +
+  'Not for stable or monitoring-only patients.';
 
 // ── 00081 Emergency Bedside Care ───────────────────────────────────
 var EBC_CODE = '00081';
@@ -214,6 +226,16 @@ function selectFeeCode(code, desc) {
     }
     // 00081: surface the billing rule right under the fee-code picker.
     if (code === EBC_CODE && disp) disp.textContent = EBC_EXPLANATION;
+  } else if (isIcuCompFee(code)) {
+    // v5.71: ICU comprehensive — start time (Day 1), no end time, notes optional.
+    if (endWrap)  endWrap.style.display = 'none';
+    if (startLbl) startLbl.innerHTML = 'Start time <span style="font-size:10px;color:var(--text3)">(optional)</span>';
+    if (notesEl) {
+      notesEl.placeholder = 'Optional';
+      notesEl.style.cssText = '';
+      notesEl.removeAttribute('data-required');
+    }
+    if (disp) disp.textContent = ICU_COMP_EXPLANATION;
   } else if (code === SEDATION_CODE) {
     // v5.29: start/end mandatory to compute 15-min service units — notes
     // stay optional, this code has no MSP-mandated description requirement.
@@ -445,6 +467,18 @@ function updateOtherPreview() {
     extra += '<div style="font-size:11px;color:var(--text3);margin-top:3px">' + esc(EBC_EXPLANATION) + '</div>';
   }
 
+  // v5.71: ICU comprehensive — show which band this date bills.
+  if (isIcuCompFee(fee)) {
+    var _cp = (typeof _claimPid !== 'undefined' && _claimPid) ? getP(_claimPid) : null;
+    var _cdISO = (document.getElementById('oc-date') || {}).value || '';
+    if (_cp && _cdISO) {
+      var _cf = compFeeForDate(_cp, fmtD(parseISODate(_cdISO)));
+      extra = '<div class="cp-row" style="font-size:12px;margin-top:4px">This date bills <b>' + _cf +
+        '</b> ($' + (FEE_RATES[_cf] || 0).toFixed(2) + ')</div>';
+    }
+    extra += '<div style="font-size:11px;color:var(--text3);margin-top:3px">' + esc(ICU_COMP_EXPLANATION) + '</div>';
+  }
+
   // v5.29: 01172 Sedation — live 15-min-unit calculation from start/end times.
   if (fee === SEDATION_CODE) {
     var sS   = ocTime24('start');
@@ -538,6 +572,11 @@ function submitOtherClaimFor(p, alias, opts) {
     });
   }
 
+  // v5.71: ICU comprehensive care (1413 family).
+  if (isIcuCompFee(fee)) {
+    return _icuCompSubmit(p, pClone, alias, dateFmt, start, loc, notes);
+  }
+
   // v5.29: 01172 Sedation — units computed from the mandatory start/end
   // window (ceiling to the next 15-min period); no consult-split sheet
   // (that's an 00081-specific MSP rule that doesn't apply here).
@@ -580,6 +619,48 @@ function submitOtherClaimFor(p, alias, opts) {
   var result  = addClaim(pClone, fee, fee, 1, dateFmt, loc, start, notes, endTime || '', alias);
   if (!result) return false;  // dedup blocked — stay on form, error toast visible
   sv('claims', st.claims);
+  return true;
+}
+
+// ── v5.71: ICU comprehensive submit ───────────────────────────────
+// Band from the patient's CCU episode; Day 1 needs a start time before 22:00;
+// a same-day CCU claim (any doctor, not yet sent) is swapped after a confirm.
+function _icuCompSwitchToConsult() {
+  var ap = document.getElementById('ap-claim-area');
+  if (ap && ap.querySelector('#oc-fee') && typeof apSelectClaimType === 'function') apSelectClaimType('consult');
+  else if (typeof selCT === 'function') selCT('consult');
+}
+function _icuCompFocusStart() {
+  var se = document.getElementById('oc-start');
+  if (se) { se.style.cssText = 'border:1.5px solid var(--red-t);background:var(--red-bg)'; se.focus(); }
+}
+function _icuCompSubmit(p, pClone, alias, dateFmt, start, loc, notes) {
+  var cf = compFeeForDate(p, dateFmt);
+  // Start time is optional (Kathryn 2026-12-05); a start at/after 22:00 on Day 1
+  // still brings up the 2-hr decision pop-up.
+  if (cf === '1413' && start) {
+    if (icuLateStartBlocked(start, _icuCompFocusStart, _icuCompSwitchToConsult)) return false;
+  }
+  var CCU_SET = { 'CCU_DAILY':1, '1411':1, '1421':1, '1431':1, '1441':1 };
+  var old = sameDayClaimOf_(p.phn, dateFmt, CCU_SET);
+  if (old) {
+    if (parseBool(old.submitted)) {
+      showToast(old.fee + ' on ' + dateFmt + ' was already sent to MSP — change it in iClinic, not here', 'error');
+      return false;
+    }
+    if (!confirm('Replace ' + old.fee + ' (' + (old.alias || '?') + ') on ' + dateFmt +
+                 ' with ' + cf + ' ICU comprehensive care?')) return false;
+    st.claims = st.claims.filter(function(x) { return String(x.id) !== String(old.id); });
+  }
+  var r = addClaim(pClone, cf, cf, 1, dateFmt, loc, cf === '1413' ? start : (start || ''), notes, '', alias);
+  if (!r) {
+    if (old) st.claims.push(old);              // put the CCU claim back — nothing changed
+    sv('claims', st.claims);
+    return false;
+  }
+  if (old && SHEETS_URL) push('deleteClaim', { id: old.id });
+  sv('claims', st.claims);
+  if (old) logChange(p, 'CCU swapped for ICU comprehensive', old.fee + ' → ' + cf + ' on ' + dateFmt);
   return true;
 }
 

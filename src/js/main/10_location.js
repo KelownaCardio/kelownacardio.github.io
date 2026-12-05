@@ -1,5 +1,6 @@
 // 10_location.js — Location change screen + discharge modal
 //
+// v5.71 (2026-12-05): ICU comprehensive 1413–1443 count as MRP-type claims.
 // v5.58 (2026-11-17, Kathryn): off-service one-tap "Remove from list" —
 //   _dischQuickRemove(p) / _offSvcRemove(pid). See _cvProceedDischarge.
 // ═══════════════════════════════════════════════════════
@@ -554,7 +555,8 @@ function _dischFinalize(pid) {
 //   - Cardiology is NOT the MRP (same test as the discharge gap gate)
 //   - no MRP-type claim this stay: 33008, CCU 1411/1421/1431/1441, CCU_DAILY
 // Anything else keeps the full discharge pathway.
-var DQ_MRP_FEES = { '33008':1, '1411':1, '1421':1, '1431':1, '1441':1, 'CCU_DAILY':1 };
+var DQ_MRP_FEES = { '33008':1, '1411':1, '1421':1, '1431':1, '1441':1, 'CCU_DAILY':1,
+                    '1413':1, '1423':1, '1433':1, '1443':1 };   // v5.71 ICU comprehensive
 function _dischQuickRemove(p) {
   if (!p || p.list !== 'off') return false;
   if (p.role === 'mrp' || p.mrp === 'Cardiology') return false;
