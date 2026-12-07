@@ -1554,6 +1554,32 @@ function _cfFlagBtn(c, origin) {
     '<svg viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>' +
   '</button>';
 }
+// v5.72 (2026-12-07, Kathryn): ✕ DELETE ON TODAY'S-CLAIMS ROWS. A claim on a
+// DISCHARGED patient had no delete path — the ✕ lives in the patient summary,
+// which a discharged patient's row doesn't open (07/12: 7 claims made by
+// "Round all" on discharged CCU patients could only be removed in the sheet).
+// Same delete as the summary's deleteClaimBtn (confirm → deleteClaim →
+// CCFPP recompute). Submitted claims show no ✕ (fix those in iClinic).
+function _dcDelBtn(c) {
+  if (String(c.submitted) === 'true') return '';
+  return '<button class="claim-action-btn claim-del-btn" data-cid="' + esc(String(c.id||'')) + '"' +
+    ' style="flex-shrink:0;margin-left:6px"' +
+    ' onclick="event.stopPropagation();deleteDailyClaim(this.getAttribute(\'data-cid\'))"' +
+    ' title="Delete claim">\u2715</button>';
+}
+function deleteDailyClaim(cid) {
+  var c = (st.claims || []).find(function(x) { return x.id != null && x.id !== '' && String(x.id) === String(cid); });
+  if (!c) return;
+  if (String(c.submitted) === 'true') { showToast('Already submitted \u2014 fix in iClinic'); return; }
+  if (!confirm('Delete ' + (c.last || '') + ', ' + (c.first || '') + ' \u2014 ' + getFeeLabel(c.fee) + ' on ' + dispDate(c.date) + '?')) return;
+  st.claims = st.claims.filter(function(x) { return String(x.id) !== String(cid); });
+  sv('claims', st.claims);
+  if (SHEETS_URL) push('deleteClaim', { id: cid });
+  ccfppRecomputeAround_(c.alias, c.date);
+  showSaved('Claim deleted');
+  try { render(); } catch (e) {}
+  openDailyClaimsList(_dailyClaimsFilter);
+}
 function openDailyClaimsList(filter) {
   if (!st.doc) { showToast('Sign in first'); return; }
   _dailyClaimsFilter = filter || _dailyClaimsFilter || 'all';
@@ -1678,6 +1704,7 @@ function openDailyClaimsList(filter) {
           '<div style="font-size:12px;font-weight:700;color:' + (amt > 0 ? 'var(--green)' : 'var(--text3)') + ';flex-shrink:0">' +
             (amt > 0 ? '$' + amt.toFixed(0) : '\u2014') +
           '</div>' +
+          _dcDelBtn(c) +
         '</div>';
       }
 
@@ -1696,6 +1723,7 @@ function openDailyClaimsList(filter) {
         '<div style="font-size:12px;font-weight:700;color:' + (amt > 0 ? 'var(--green)' : 'var(--text3)') + ';flex-shrink:0">' +
           (amt > 0 ? '$' + amt.toFixed(0) : '\u2014') +
         '</div>' +
+        _dcDelBtn(c) +
       '</div>';
     } catch (e) {
       console.error('[dailyClaims] row render failed for', c, e);
@@ -3434,8 +3462,20 @@ var BUILD_ID    = 'v4.51-2026-06-28-dedup-export';
 //   02_constants, 04_billing, 06_claim_screen, 07_consult, 09_patient,
 //   06b_discharged, 06c_patient_summary, 10_location. No cache-format change,
 //   BUILD_ID not bumped.
-var APP_VERSION = 'v5.71';
-var APP_BUILT   = '2026-12-05';
+// v5.72 (2026-12-07, Kathryn): "ROUND ALL" SKIPS DISCHARGED PATIENTS —
+//   05_render.js batchRound(). PROBLEM: 07/12 09:39 KBrown tapped
+//   "Round all CICU (6 pending)" and got 13 claims — the 6 on the list plus
+//   7 patients discharged 01–06/12 (Sciog, Clear, Lukashuk, Swanson,
+//   Maclaurin, Latimer, Morgadinho). The button's count and the ward list
+//   filter on !p.discharged; batchRound() re-filtered st.patients WITHOUT it,
+//   and discharged patients keep ward 'CCU' + list 'on' until the nightly
+//   archive. FIX: batchRound() uses the same filter as wardHtml(), so it bills
+//   exactly the patients counted on the button. ALSO 02_constants.js: ✕ delete
+//   on each unsubmitted row of the Today's-claims list — a discharged
+//   patient's claim had no other delete path in the app. No cache-format
+//   change, BUILD_ID not bumped.
+var APP_VERSION = 'v5.72';
+var APP_BUILT   = '2026-12-07';
 
 // ─── v5.55: DEVICE USAGE ────────────────────────────────────────────
 // Counts kept on the device (localStorage, survives reloads), keyed
@@ -8293,8 +8333,11 @@ function quickActBtns(p) {
 function batchRound(ward) {
   if (isResident()) { showToast('Not available for this login'); return; }
   if (!checkDoc()) return;
+  // v5.72 (2026-12-07): same filter as wardHtml() + the button's "(N pending)"
+  // count — discharged patients keep ward 'CCU' until the nightly archive, and
+  // were being bulk-billed (07/12: 13 claims for 6 patients).
   var pts = st.patients.filter(function(p) {
-    return p.ward === ward && p.list === 'on' && !claimedToday(p);
+    return p.ward === ward && p.list === 'on' && !p.discharged && !claimedToday(p);
   });
   if (!pts.length) { showToast('All ' + wardLabel(ward) + ' patients already rounded'); return; }
   pts.forEach(function(p) {
@@ -26732,5 +26775,5 @@ function dbgCopyLast() {
 <div id="sync-guard">
   <div class="sync-guard-banner"><span class="sg-spin"></span>Refreshing latest patient data&#8230;</div>
 </div>
-<script>var BUILD_HASH = "6f677a92f939";</script></body>
+<script>var BUILD_HASH = "d765f26b7aca";</script></body>
 </html>
