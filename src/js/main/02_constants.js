@@ -82,6 +82,32 @@ function _cfFlagBtn(c, origin) {
     '<svg viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>' +
   '</button>';
 }
+// v5.72 (2026-12-07, Kathryn): ✕ DELETE ON TODAY'S-CLAIMS ROWS. A claim on a
+// DISCHARGED patient had no delete path — the ✕ lives in the patient summary,
+// which a discharged patient's row doesn't open (07/12: 7 claims made by
+// "Round all" on discharged CCU patients could only be removed in the sheet).
+// Same delete as the summary's deleteClaimBtn (confirm → deleteClaim →
+// CCFPP recompute). Submitted claims show no ✕ (fix those in iClinic).
+function _dcDelBtn(c) {
+  if (String(c.submitted) === 'true') return '';
+  return '<button class="claim-action-btn claim-del-btn" data-cid="' + esc(String(c.id||'')) + '"' +
+    ' style="flex-shrink:0;margin-left:6px"' +
+    ' onclick="event.stopPropagation();deleteDailyClaim(this.getAttribute(\'data-cid\'))"' +
+    ' title="Delete claim">\u2715</button>';
+}
+function deleteDailyClaim(cid) {
+  var c = (st.claims || []).find(function(x) { return x.id != null && x.id !== '' && String(x.id) === String(cid); });
+  if (!c) return;
+  if (String(c.submitted) === 'true') { showToast('Already submitted \u2014 fix in iClinic'); return; }
+  if (!confirm('Delete ' + (c.last || '') + ', ' + (c.first || '') + ' \u2014 ' + getFeeLabel(c.fee) + ' on ' + dispDate(c.date) + '?')) return;
+  st.claims = st.claims.filter(function(x) { return String(x.id) !== String(cid); });
+  sv('claims', st.claims);
+  if (SHEETS_URL) push('deleteClaim', { id: cid });
+  ccfppRecomputeAround_(c.alias, c.date);
+  showSaved('Claim deleted');
+  try { render(); } catch (e) {}
+  openDailyClaimsList(_dailyClaimsFilter);
+}
 function openDailyClaimsList(filter) {
   if (!st.doc) { showToast('Sign in first'); return; }
   _dailyClaimsFilter = filter || _dailyClaimsFilter || 'all';
@@ -206,6 +232,7 @@ function openDailyClaimsList(filter) {
           '<div style="font-size:12px;font-weight:700;color:' + (amt > 0 ? 'var(--green)' : 'var(--text3)') + ';flex-shrink:0">' +
             (amt > 0 ? '$' + amt.toFixed(0) : '\u2014') +
           '</div>' +
+          _dcDelBtn(c) +
         '</div>';
       }
 
@@ -224,6 +251,7 @@ function openDailyClaimsList(filter) {
         '<div style="font-size:12px;font-weight:700;color:' + (amt > 0 ? 'var(--green)' : 'var(--text3)') + ';flex-shrink:0">' +
           (amt > 0 ? '$' + amt.toFixed(0) : '\u2014') +
         '</div>' +
+        _dcDelBtn(c) +
       '</div>';
     } catch (e) {
       console.error('[dailyClaims] row render failed for', c, e);

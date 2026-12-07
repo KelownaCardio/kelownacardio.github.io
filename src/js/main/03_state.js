@@ -960,8 +960,20 @@ var BUILD_ID    = 'v4.51-2026-06-28-dedup-export';
 //   02_constants, 04_billing, 06_claim_screen, 07_consult, 09_patient,
 //   06b_discharged, 06c_patient_summary, 10_location. No cache-format change,
 //   BUILD_ID not bumped.
-var APP_VERSION = 'v5.71';
-var APP_BUILT   = '2026-12-05';
+// v5.72 (2026-12-07, Kathryn): "ROUND ALL" SKIPS DISCHARGED PATIENTS —
+//   05_render.js batchRound(). PROBLEM: 07/12 09:39 KBrown tapped
+//   "Round all CICU (6 pending)" and got 13 claims — the 6 on the list plus
+//   7 patients discharged 01–06/12 (Sciog, Clear, Lukashuk, Swanson,
+//   Maclaurin, Latimer, Morgadinho). The button's count and the ward list
+//   filter on !p.discharged; batchRound() re-filtered st.patients WITHOUT it,
+//   and discharged patients keep ward 'CCU' + list 'on' until the nightly
+//   archive. FIX: batchRound() uses the same filter as wardHtml(), so it bills
+//   exactly the patients counted on the button. ALSO 02_constants.js: ✕ delete
+//   on each unsubmitted row of the Today's-claims list — a discharged
+//   patient's claim had no other delete path in the app. No cache-format
+//   change, BUILD_ID not bumped.
+var APP_VERSION = 'v5.72';
+var APP_BUILT   = '2026-12-07';
 
 // ─── v5.55: DEVICE USAGE ────────────────────────────────────────────
 // Counts kept on the device (localStorage, survives reloads), keyed
