@@ -972,7 +972,14 @@ var BUILD_ID    = 'v4.51-2026-06-28-dedup-export';
 //   on each unsubmitted row of the Today's-claims list — a discharged
 //   patient's claim had no other delete path in the app. No cache-format
 //   change, BUILD_ID not bumped.
-var APP_VERSION = 'v5.72';
+// v5.73 (2026-12-07, Kathryn): OCR RETRIES MATCH THE KIND OF FAILURE —
+//   09_patient.js + 13_meditech.js. A label scan sat ~45 s on "retrying"
+//   although every attempt reached Claude (reply not usable JSON). Scans now
+//   request a strict JSON format (needs Crud v3.32; harmless before it);
+//   unusable replies are re-asked at once (max 3), unfixable 4xx errors stop
+//   at once, network faults keep the old backoff. No cache-format change,
+//   BUILD_ID not bumped.
+var APP_VERSION = 'v5.73';
 var APP_BUILT   = '2026-12-07';
 
 // ─── v5.55: DEVICE USAGE ────────────────────────────────────────────
