@@ -3474,7 +3474,14 @@ var BUILD_ID    = 'v4.51-2026-06-28-dedup-export';
 //   on each unsubmitted row of the Today's-claims list — a discharged
 //   patient's claim had no other delete path in the app. No cache-format
 //   change, BUILD_ID not bumped.
-var APP_VERSION = 'v5.72';
+// v5.73 (2026-12-07, Kathryn): OCR RETRIES MATCH THE KIND OF FAILURE —
+//   09_patient.js + 13_meditech.js. A label scan sat ~45 s on "retrying"
+//   although every attempt reached Claude (reply not usable JSON). Scans now
+//   request a strict JSON format (needs Crud v3.32; harmless before it);
+//   unusable replies are re-asked at once (max 3), unfixable 4xx errors stop
+//   at once, network faults keep the old backoff. No cache-format change,
+//   BUILD_ID not bumped.
+var APP_VERSION = 'v5.73';
 var APP_BUILT   = '2026-12-07';
 
 // ─── v5.55: DEVICE USAGE ────────────────────────────────────────────
@@ -14590,6 +14597,16 @@ function submitCCU(isDuplicate) {
 // 09_patient.js — Add patient (Step 1), sticker/Meditech
 //                 chart photo OCR, ward/room selectors
 // ═══════════════════════════════════════════════════════
+// v5.73 (2026-12-07, Kathryn): OCR RETRIES MATCH THE KIND OF FAILURE.
+//   07/12 12:55 a Meditech label scan spent ~45 s on "retrying" — all 5
+//   attempts reached Claude but got a reply that was not usable JSON; a
+//   fresh try worked at once. The loop treated that like a network fault
+//   (3/6/12/25 s backoff). NOW: the sticker scan asks the server for the
+//   strict 'sticker' format (Crud v3.32 structured output), and on failure:
+//     content error (non-JSON / declined) → retry IMMEDIATELY, max 3 tries;
+//     final error (4xx that can't change)  → stop at once, type manually;
+//     network / timeout / 5xx              → unchanged 5 tries with backoff.
+//   Works with the old server too (falls back to reading the error text).
 // v5.71 (2026-12-05, Kathryn): CCU Admit gains an "Add vent care" tick box —
 //   ticked = ICU comprehensive care (1413, or the band for that day of the
 //   stay) instead of 1411, with an optional start time. Validation (before
@@ -17487,6 +17504,20 @@ var OCR_SERVER_TIMEOUT_MS = 45000;
 // spreads attempts across ~75s so transient congestion clears.
 var OCR_BG_MAX_RETRIES   = 5;
 var OCR_BG_BACKOFF_MS    = [3000, 6000, 12000, 25000];  // delay AFTER attempt N fails (N=1..4)
+// v5.73: Claude answered but the reply was unusable — at most this many
+// tries in total, each sent immediately (no backoff).
+var OCR_CONTENT_MAX_TRIES = 3;
+var _ocrContentFails = {};   // per scan generation
+
+// v5.73: 'content' | 'final' | 'network'. Prefers the server's kind
+// (Crud v3.32+); falls back to the error text for an older server.
+function _ocrErrKind(err) {
+  if (err && err.kind) return err.kind;
+  var m = (err && err.message) || '';
+  if (/Model returned non-JSON|Model declined/.test(m)) return 'content';
+  if (/Anthropic HTTP 4(?!29)|No image|No prompt|Payload too large|not set in Script/.test(m)) return 'final';
+  return 'network';
+}
 
 // Shared AbortController-based fetch timeout (used by both sticker and
 // Meditech OCR paths).
@@ -17625,7 +17656,7 @@ function _ocrBackgroundLoop(b64, mediaType, bar, steps, attempt, gen) {
     bar.innerHTML = '<span style="display:inline-block;animation:pulse 1s infinite">\uD83D\uDCF7</span> Extracting data from photo\u2026 <span style="font-size:10px;opacity:.6">(' + label + ')</span>';
   }
 
-  _runAppsScriptOCR(b64, mediaType, STICKER_PROMPT, 500)
+  _runAppsScriptOCR(b64, mediaType, STICKER_PROMPT, 500, 'sticker')
     .then(function(p) {
       if (gen !== _ocrGeneration) return; // stale
       p._engine = 'apps-script';
@@ -17639,11 +17670,17 @@ function _ocrBackgroundLoop(b64, mediaType, bar, steps, attempt, gen) {
       steps.push(label + ': ' + reason);
       console.warn('[OCR] ' + label + ' failed:', err.message);
 
-      if (attempt < OCR_BG_MAX_RETRIES) {
+      // v5.73: retry by kind of failure (see header).
+      var kind = _ocrErrKind(err);
+      if (kind === 'content') _ocrContentFails[gen] = (_ocrContentFails[gen] || 0) + 1;
+      var giveUp = kind === 'final' ||
+                   (kind === 'content' && _ocrContentFails[gen] >= OCR_CONTENT_MAX_TRIES);
+      if (!giveUp && attempt < OCR_BG_MAX_RETRIES) {
         // v4.42: exponential backoff — delay grows with each failure
-        var delay = OCR_BG_BACKOFF_MS[attempt - 1] || 25000;
+        // v5.73: none for content errors (Claude answered; ask again now)
+        var delay = kind === 'content' ? 0 : (OCR_BG_BACKOFF_MS[attempt - 1] || 25000);
         if (bar) {
-          bar.innerHTML = '<span style="display:inline-block;animation:pulse 1s infinite">\uD83D\uDCF7</span> Extracting data from photo\u2026 <span style="font-size:10px;opacity:.6">(retrying in ' + Math.round(delay / 1000) + 's\u2026)</span>';
+          bar.innerHTML = '<span style="display:inline-block;animation:pulse 1s infinite">\uD83D\uDCF7</span> Extracting data from photo\u2026 <span style="font-size:10px;opacity:.6">(' + (delay ? 'retrying in ' + Math.round(delay / 1000) + 's' : 'retrying') + '\u2026)</span>';
         }
         setTimeout(function() {
           _ocrBackgroundLoop(b64, mediaType, bar, steps, attempt + 1, gen);
@@ -17666,7 +17703,10 @@ function _ocrBackgroundLoop(b64, mediaType, bar, steps, attempt, gen) {
 // works) and Google->Anthropic runs on datacenter network. Also closes
 // the security hole where getAnthropicKey handed the API key to any
 // caller with the shared key.
-function _runAppsScriptOCR(b64, mediaType, prompt, maxTokens) {
+// v5.73: optional `format` ('sticker' | 'meditechList') asks the server
+// to hold Claude to an exact JSON schema (Crud v3.32). Errors thrown here
+// carry err.kind from the server.
+function _runAppsScriptOCR(b64, mediaType, prompt, maxTokens, format) {
   return fetchWithTimeout(
     SHEETS_URL,
     {
@@ -17680,7 +17720,8 @@ function _runAppsScriptOCR(b64, mediaType, prompt, maxTokens) {
         image:     b64,
         mediaType: mediaType,
         prompt:    prompt,
-        maxTokens: maxTokens || 500
+        maxTokens: maxTokens || 500,
+        format:    format || ''
       })
     },
     OCR_SERVER_TIMEOUT_MS,
@@ -17691,7 +17732,11 @@ function _runAppsScriptOCR(b64, mediaType, prompt, maxTokens) {
       return r.json();
     })
     .then(function(j) {
-      if (!j.ok) throw new Error(j.error || 'OCR failed');
+      if (!j.ok) {
+        var e = new Error(j.error || 'OCR failed');
+        if (j.kind) e.kind = j.kind;
+        throw e;
+      }
       return j.result;
     });
 }
@@ -21089,6 +21134,9 @@ document.addEventListener('click', function(e) {
 // 13_meditech.js — Meditech rounds list photo: discharge reconcile +
 //                  MRP transitions (new-patient import RETIRED v4.95)
 // ═══════════════════════════════════════════════════════
+// v5.73 (2026-12-07): list scan asks for the strict 'meditechList' format
+//        (Crud v3.32 structured output); the 5 s pause before the one
+//        retry is skipped when Claude answered but the reply was unusable.
 // v4.95 (2026-08-12): NEW-PATIENT IMPORT RETIRED (Kathryn's decision).
 //        Imported patients carried no PHN and the server has blocked no-PHN
 //        patient rows since ~June (v2.29), so the import silently created
@@ -21319,7 +21367,7 @@ async function extractMediteachAI(dataUrl) {
   try {
     status.textContent = 'Reading list\u2026';
     steps.push('Attempt 1');
-    var result = await _runAppsScriptOCR(b64, mt, MEDITECH_PROMPT, 2000);
+    var result = await _runAppsScriptOCR(b64, mt, MEDITECH_PROMPT, 2000, 'meditechList');
     var parsed = Array.isArray(result) ? result : [result];
     steps[steps.length - 1] += ': \u2713';
     status.textContent = steps.join(' \u2192 ');
@@ -21328,14 +21376,20 @@ async function extractMediteachAI(dataUrl) {
   } catch(e1) {
     steps[steps.length - 1] += ': ' + _shortErr(e1);
     console.warn('[OCR Meditech] attempt 1 failed:', e1.message, '\u2014 retrying');
+    var e1kind = _ocrErrKind(e1);
+    if (e1kind === 'final') {
+      status.className  = 'ocr-bar ocr-warn';
+      status.textContent = steps.join(' \u2192 ') + ' \u2014 Could not read list. Try a clearer photo, or add patients manually.';
+      return;
+    }
   }
 
   // One retry after a short pause
   try {
     steps.push('Attempt 2');
     status.textContent = steps.join(' \u2192 ') + '\u2026';
-    await new Promise(function(res) { setTimeout(res, 5000); });
-    var result2 = await _runAppsScriptOCR(b64, mt, MEDITECH_PROMPT, 2000);
+    if (e1kind !== 'content') await new Promise(function(res) { setTimeout(res, 5000); });
+    var result2 = await _runAppsScriptOCR(b64, mt, MEDITECH_PROMPT, 2000, 'meditechList');
     var parsed2 = Array.isArray(result2) ? result2 : [result2];
     steps[steps.length - 1] += ': \u2713';
     status.textContent = steps.join(' \u2192 ');
@@ -26775,5 +26829,5 @@ function dbgCopyLast() {
 <div id="sync-guard">
   <div class="sync-guard-banner"><span class="sg-spin"></span>Refreshing latest patient data&#8230;</div>
 </div>
-<script>var BUILD_HASH = "d765f26b7aca";</script></body>
+<script>var BUILD_HASH = "3c27dcc3b349";</script></body>
 </html>
