@@ -1,6 +1,16 @@
 // 09_patient.js — Add patient (Step 1), sticker/Meditech
 //                 chart photo OCR, ward/room selectors
 // ═══════════════════════════════════════════════════════
+// v5.73 (2026-12-07, Kathryn): OCR RETRIES MATCH THE KIND OF FAILURE.
+//   07/12 12:55 a Meditech label scan spent ~45 s on "retrying" — all 5
+//   attempts reached Claude but got a reply that was not usable JSON; a
+//   fresh try worked at once. The loop treated that like a network fault
+//   (3/6/12/25 s backoff). NOW: the sticker scan asks the server for the
+//   strict 'sticker' format (Crud v3.32 structured output), and on failure:
+//     content error (non-JSON / declined) → retry IMMEDIATELY, max 3 tries;
+//     final error (4xx that can't change)  → stop at once, type manually;
+//     network / timeout / 5xx              → unchanged 5 tries with backoff.
+//   Works with the old server too (falls back to reading the error text).
 // v5.71 (2026-12-05, Kathryn): CCU Admit gains an "Add vent care" tick box —
 //   ticked = ICU comprehensive care (1413, or the band for that day of the
 //   stay) instead of 1411, with an optional start time. Validation (before
@@ -2898,6 +2908,20 @@ var OCR_SERVER_TIMEOUT_MS = 45000;
 // spreads attempts across ~75s so transient congestion clears.
 var OCR_BG_MAX_RETRIES   = 5;
 var OCR_BG_BACKOFF_MS    = [3000, 6000, 12000, 25000];  // delay AFTER attempt N fails (N=1..4)
+// v5.73: Claude answered but the reply was unusable — at most this many
+// tries in total, each sent immediately (no backoff).
+var OCR_CONTENT_MAX_TRIES = 3;
+var _ocrContentFails = {};   // per scan generation
+
+// v5.73: 'content' | 'final' | 'network'. Prefers the server's kind
+// (Crud v3.32+); falls back to the error text for an older server.
+function _ocrErrKind(err) {
+  if (err && err.kind) return err.kind;
+  var m = (err && err.message) || '';
+  if (/Model returned non-JSON|Model declined/.test(m)) return 'content';
+  if (/Anthropic HTTP 4(?!29)|No image|No prompt|Payload too large|not set in Script/.test(m)) return 'final';
+  return 'network';
+}
 
 // Shared AbortController-based fetch timeout (used by both sticker and
 // Meditech OCR paths).
@@ -3036,7 +3060,7 @@ function _ocrBackgroundLoop(b64, mediaType, bar, steps, attempt, gen) {
     bar.innerHTML = '<span style="display:inline-block;animation:pulse 1s infinite">\uD83D\uDCF7</span> Extracting data from photo\u2026 <span style="font-size:10px;opacity:.6">(' + label + ')</span>';
   }
 
-  _runAppsScriptOCR(b64, mediaType, STICKER_PROMPT, 500)
+  _runAppsScriptOCR(b64, mediaType, STICKER_PROMPT, 500, 'sticker')
     .then(function(p) {
       if (gen !== _ocrGeneration) return; // stale
       p._engine = 'apps-script';
@@ -3050,11 +3074,17 @@ function _ocrBackgroundLoop(b64, mediaType, bar, steps, attempt, gen) {
       steps.push(label + ': ' + reason);
       console.warn('[OCR] ' + label + ' failed:', err.message);
 
-      if (attempt < OCR_BG_MAX_RETRIES) {
+      // v5.73: retry by kind of failure (see header).
+      var kind = _ocrErrKind(err);
+      if (kind === 'content') _ocrContentFails[gen] = (_ocrContentFails[gen] || 0) + 1;
+      var giveUp = kind === 'final' ||
+                   (kind === 'content' && _ocrContentFails[gen] >= OCR_CONTENT_MAX_TRIES);
+      if (!giveUp && attempt < OCR_BG_MAX_RETRIES) {
         // v4.42: exponential backoff — delay grows with each failure
-        var delay = OCR_BG_BACKOFF_MS[attempt - 1] || 25000;
+        // v5.73: none for content errors (Claude answered; ask again now)
+        var delay = kind === 'content' ? 0 : (OCR_BG_BACKOFF_MS[attempt - 1] || 25000);
         if (bar) {
-          bar.innerHTML = '<span style="display:inline-block;animation:pulse 1s infinite">\uD83D\uDCF7</span> Extracting data from photo\u2026 <span style="font-size:10px;opacity:.6">(retrying in ' + Math.round(delay / 1000) + 's\u2026)</span>';
+          bar.innerHTML = '<span style="display:inline-block;animation:pulse 1s infinite">\uD83D\uDCF7</span> Extracting data from photo\u2026 <span style="font-size:10px;opacity:.6">(' + (delay ? 'retrying in ' + Math.round(delay / 1000) + 's' : 'retrying') + '\u2026)</span>';
         }
         setTimeout(function() {
           _ocrBackgroundLoop(b64, mediaType, bar, steps, attempt + 1, gen);
@@ -3077,7 +3107,10 @@ function _ocrBackgroundLoop(b64, mediaType, bar, steps, attempt, gen) {
 // works) and Google->Anthropic runs on datacenter network. Also closes
 // the security hole where getAnthropicKey handed the API key to any
 // caller with the shared key.
-function _runAppsScriptOCR(b64, mediaType, prompt, maxTokens) {
+// v5.73: optional `format` ('sticker' | 'meditechList') asks the server
+// to hold Claude to an exact JSON schema (Crud v3.32). Errors thrown here
+// carry err.kind from the server.
+function _runAppsScriptOCR(b64, mediaType, prompt, maxTokens, format) {
   return fetchWithTimeout(
     SHEETS_URL,
     {
@@ -3091,7 +3124,8 @@ function _runAppsScriptOCR(b64, mediaType, prompt, maxTokens) {
         image:     b64,
         mediaType: mediaType,
         prompt:    prompt,
-        maxTokens: maxTokens || 500
+        maxTokens: maxTokens || 500,
+        format:    format || ''
       })
     },
     OCR_SERVER_TIMEOUT_MS,
@@ -3102,7 +3136,11 @@ function _runAppsScriptOCR(b64, mediaType, prompt, maxTokens) {
       return r.json();
     })
     .then(function(j) {
-      if (!j.ok) throw new Error(j.error || 'OCR failed');
+      if (!j.ok) {
+        var e = new Error(j.error || 'OCR failed');
+        if (j.kind) e.kind = j.kind;
+        throw e;
+      }
       return j.result;
     });
 }

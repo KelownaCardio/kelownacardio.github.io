@@ -1,6 +1,9 @@
 // 13_meditech.js — Meditech rounds list photo: discharge reconcile +
 //                  MRP transitions (new-patient import RETIRED v4.95)
 // ═══════════════════════════════════════════════════════
+// v5.73 (2026-12-07): list scan asks for the strict 'meditechList' format
+//        (Crud v3.32 structured output); the 5 s pause before the one
+//        retry is skipped when Claude answered but the reply was unusable.
 // v4.95 (2026-08-12): NEW-PATIENT IMPORT RETIRED (Kathryn's decision).
 //        Imported patients carried no PHN and the server has blocked no-PHN
 //        patient rows since ~June (v2.29), so the import silently created
@@ -231,7 +234,7 @@ async function extractMediteachAI(dataUrl) {
   try {
     status.textContent = 'Reading list\u2026';
     steps.push('Attempt 1');
-    var result = await _runAppsScriptOCR(b64, mt, MEDITECH_PROMPT, 2000);
+    var result = await _runAppsScriptOCR(b64, mt, MEDITECH_PROMPT, 2000, 'meditechList');
     var parsed = Array.isArray(result) ? result : [result];
     steps[steps.length - 1] += ': \u2713';
     status.textContent = steps.join(' \u2192 ');
@@ -240,14 +243,20 @@ async function extractMediteachAI(dataUrl) {
   } catch(e1) {
     steps[steps.length - 1] += ': ' + _shortErr(e1);
     console.warn('[OCR Meditech] attempt 1 failed:', e1.message, '\u2014 retrying');
+    var e1kind = _ocrErrKind(e1);
+    if (e1kind === 'final') {
+      status.className  = 'ocr-bar ocr-warn';
+      status.textContent = steps.join(' \u2192 ') + ' \u2014 Could not read list. Try a clearer photo, or add patients manually.';
+      return;
+    }
   }
 
   // One retry after a short pause
   try {
     steps.push('Attempt 2');
     status.textContent = steps.join(' \u2192 ') + '\u2026';
-    await new Promise(function(res) { setTimeout(res, 5000); });
-    var result2 = await _runAppsScriptOCR(b64, mt, MEDITECH_PROMPT, 2000);
+    if (e1kind !== 'content') await new Promise(function(res) { setTimeout(res, 5000); });
+    var result2 = await _runAppsScriptOCR(b64, mt, MEDITECH_PROMPT, 2000, 'meditechList');
     var parsed2 = Array.isArray(result2) ? result2 : [result2];
     steps[steps.length - 1] += ': \u2713';
     status.textContent = steps.join(' \u2192 ');
