@@ -934,8 +934,11 @@ function quickActBtns(p) {
 function batchRound(ward) {
   if (isResident()) { showToast('Not available for this login'); return; }
   if (!checkDoc()) return;
+  // v5.72 (2026-12-07): same filter as wardHtml() + the button's "(N pending)"
+  // count — discharged patients keep ward 'CCU' until the nightly archive, and
+  // were being bulk-billed (07/12: 13 claims for 6 patients).
   var pts = st.patients.filter(function(p) {
-    return p.ward === ward && p.list === 'on' && !claimedToday(p);
+    return p.ward === ward && p.list === 'on' && !p.discharged && !claimedToday(p);
   });
   if (!pts.length) { showToast('All ' + wardLabel(ward) + ' patients already rounded'); return; }
   pts.forEach(function(p) {
