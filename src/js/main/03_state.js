@@ -979,7 +979,7 @@ var BUILD_ID    = 'v4.51-2026-06-28-dedup-export';
 //   unusable replies are re-asked at once (max 3), unfixable 4xx errors stop
 //   at once, network faults keep the old backoff. No cache-format change,
 //   BUILD_ID not bumped.
-var APP_VERSION = 'v5.73';
+var APP_VERSION = 'v5.74';
 var APP_BUILT   = '2026-12-07';
 
 // ─── v5.55: DEVICE USAGE ────────────────────────────────────────────

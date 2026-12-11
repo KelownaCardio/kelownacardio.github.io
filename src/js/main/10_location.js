@@ -1,5 +1,7 @@
 // 10_location.js — Location change screen + discharge modal
 //
+// v5.74 (2026-12-11): LOS/admitMs ignores phone-advice claims; 1411/1413
+//   count as admission (CCU-direct admits). Kathryn: Shold LOS.
 // v5.71 (2026-12-05): ICU comprehensive 1413–1443 count as MRP-type claims.
 // v5.58 (2026-11-17, Kathryn): off-service one-tap "Remove from list" —
 //   _dischQuickRemove(p) / _offSvcRemove(pid). See _cvProceedDischarge.
@@ -18,17 +20,22 @@ function admitMs(p) {
   if (!patClaims.length) return 0;
   patClaims.sort(function(a, b) { return parseDMYsafe(a.date) - parseDMYsafe(b.date); });
 
-  // Priority 2: date of earliest full consult (33010 or 33012) — marks admission
+  // Priority 2: earliest ADMISSION claim — in-person consult 33010/33012 or
+  // CCU day 1 (1411, or 1413 when vent care). v5.74: CCU-direct admits were
+  // falling through to Priority 3 and picking up a prior phone consult.
   var consultClaims = patClaims.filter(function(c) {
-    return c.fee === '33010' || c.fee === '33012';
+    return c.fee === '33010' || c.fee === '33012' || c.fee === '1411' || c.fee === '1413';
   });
   if (consultClaims.length) {
     var consultFirst = parseDMYsafe(consultClaims[0].date);
     if (consultFirst) return consultFirst;
   }
 
-  // Priority 3: earliest claim of any type
-  return parseDMYsafe(patClaims[0].date) || 0;
+  // Priority 3: earliest claim of any type EXCEPT phone advice (10001/10002/
+  // 78711) — a phone consult is not an admission (Kathryn 2026-08-12).
+  var inPerson = patClaims.filter(function(c) { return !isPhoneAdviceClaim(c); });
+  if (!inPerson.length) return 0;
+  return parseDMYsafe(inPerson[0].date) || 0;
 }
 
 function losdays(p) {
