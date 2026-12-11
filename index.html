@@ -3481,8 +3481,14 @@ var BUILD_ID    = 'v4.51-2026-06-28-dedup-export';
 //   unusable replies are re-asked at once (max 3), unfixable 4xx errors stop
 //   at once, network faults keep the old backoff. No cache-format change,
 //   BUILD_ID not bumped.
-var APP_VERSION = 'v5.74';
-var APP_BUILT   = '2026-12-07';
+// v5.75 (2026-12-11, Kathryn): RINGMASTER COUNTS ALL HISTORY — 11_export.js
+//   LB_RING_FEES gains ICU comprehensive 1413/1423/1433/1443. The trophy
+//   was built (v5.43) to merge with a BigQuery 'ringmaster' query that was
+//   never deployed, so it only ever scored claims still on the Claims sheet
+//   (purged a few days after discharge). Pairs with BigQuery.gs v3.30 (q6
+//   'ringmaster'). No cache-format change, BUILD_ID not bumped.
+var APP_VERSION = 'v5.75';
+var APP_BUILT   = '2026-12-11';
 
 // ─── v5.55: DEVICE USAGE ────────────────────────────────────────────
 // Counts kept on the device (localStorage, survives reloads), keyed
@@ -20124,7 +20130,9 @@ var LB_CCU_FEES = { 'CCU_DAILY':1, '1411':1, '1421':1, '1431':1, '1441':1 };
 // v5.43: THE RINGMASTER — every patient seen in the day, any service:
 // CCU family + 33008 daily/combined (any MRP) + 33006 directive +
 // 33010/33012 consults + 33005 emergency visit. Distinct PHN per doctor-day.
+// v5.75: + ICU comprehensive 1413/1423/1433/1443 (CCU + vent, added v5.71).
 var LB_RING_FEES = { 'CCU_DAILY':1, '1411':1, '1421':1, '1431':1, '1441':1,
+  '1413':1, '1423':1, '1433':1, '1443':1,
   '33008':1, '33006':1, '33010':1, '33012':1, '33005':1 };
 
 // Return the Monday that starts this DD/MM/YYYY's Mon-Sun week ("YYYY-MM-DD")
@@ -26836,5 +26844,5 @@ function dbgCopyLast() {
 <div id="sync-guard">
   <div class="sync-guard-banner"><span class="sg-spin"></span>Refreshing latest patient data&#8230;</div>
 </div>
-<script>var BUILD_HASH = "5ec09eb56cc0";</script></body>
+<script>var BUILD_HASH = "7a854a2829a6";</script></body>
 </html>
