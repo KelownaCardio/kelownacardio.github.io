@@ -445,7 +445,9 @@ var LB_CCU_FEES = { 'CCU_DAILY':1, '1411':1, '1421':1, '1431':1, '1441':1 };
 // v5.43: THE RINGMASTER — every patient seen in the day, any service:
 // CCU family + 33008 daily/combined (any MRP) + 33006 directive +
 // 33010/33012 consults + 33005 emergency visit. Distinct PHN per doctor-day.
+// v5.75: + ICU comprehensive 1413/1423/1433/1443 (CCU + vent, added v5.71).
 var LB_RING_FEES = { 'CCU_DAILY':1, '1411':1, '1421':1, '1431':1, '1441':1,
+  '1413':1, '1423':1, '1433':1, '1443':1,
   '33008':1, '33006':1, '33010':1, '33012':1, '33005':1 };
 
 // Return the Monday that starts this DD/MM/YYYY's Mon-Sun week ("YYYY-MM-DD")
