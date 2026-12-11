@@ -979,8 +979,14 @@ var BUILD_ID    = 'v4.51-2026-06-28-dedup-export';
 //   unusable replies are re-asked at once (max 3), unfixable 4xx errors stop
 //   at once, network faults keep the old backoff. No cache-format change,
 //   BUILD_ID not bumped.
-var APP_VERSION = 'v5.74';
-var APP_BUILT   = '2026-12-07';
+// v5.75 (2026-12-11, Kathryn): RINGMASTER COUNTS ALL HISTORY — 11_export.js
+//   LB_RING_FEES gains ICU comprehensive 1413/1423/1433/1443. The trophy
+//   was built (v5.43) to merge with a BigQuery 'ringmaster' query that was
+//   never deployed, so it only ever scored claims still on the Claims sheet
+//   (purged a few days after discharge). Pairs with BigQuery.gs v3.30 (q6
+//   'ringmaster'). No cache-format change, BUILD_ID not bumped.
+var APP_VERSION = 'v5.75';
+var APP_BUILT   = '2026-12-11';
 
 // ─── v5.55: DEVICE USAGE ────────────────────────────────────────────
 // Counts kept on the device (localStorage, survives reloads), keyed
