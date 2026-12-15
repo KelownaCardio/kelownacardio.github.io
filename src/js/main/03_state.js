@@ -995,8 +995,16 @@ var BUILD_ID    = 'v4.51-2026-06-28-dedup-export';
 //   address before discharge, as well as province + home health number. Email
 //   box shows only for private pay / Quebec. No cache-format change, BUILD_ID
 //   not bumped.
-var APP_VERSION = 'v5.77';
-var APP_BUILT   = '2026-12-14';
+// v5.78 (2026-12-15, Kathryn): SUBMITTED CLAIMS CANNOT BE DELETED IN THE
+//   PATIENT SUMMARY — 06c_patient_summary.js. The ✕ is hidden once a claim
+//   has gone to MSP and deleteClaimBtn refuses it. Cause: 13/12 the Sunday
+//   export wrote Pillar 33008 to the CSV at 17:05; the patient then went to
+//   CCU, the 33008 was deleted here at 18:39 and a 1411 added. The CSV had
+//   already been sent, so MSP kept the 33008 while the nightly sync found no
+//   row — 450 claims in the CSV, 449 in BigQuery. No cache-format change,
+//   BUILD_ID not bumped.
+var APP_VERSION = 'v5.78';
+var APP_BUILT   = '2026-12-15';
 
 // ─── v5.55: DEVICE USAGE ────────────────────────────────────────────
 // Counts kept on the device (localStorage, survives reloads), keyed
