@@ -1,6 +1,13 @@
 // 06c_patient_summary.js — Patient summary "baseball card"
 // Shows patient demographics + all claims chronologically.
 // Opens as a bottom sheet modal.
+// v5.78 (2026-12-15, Kathryn): SUBMITTED CLAIMS CANNOT BE DELETED HERE.
+//   The ✕ is hidden for a claim already sent to MSP, and deleteClaimBtn
+//   refuses one if reached another way (the calendar gap-picker routes
+//   through it). Deleting here never retracted the claim from MSP — it
+//   only removed the row, so the warehouse lost a claim that had been
+//   billed. Same rule the Today's-claims ✕ (v5.72) and the ICU
+//   comprehensive replace already enforce.
 // v5.71 (2026-12-05): ICU comprehensive 1413–1443 shown/coloured as CCU.
 // ═══════════════════════════════════════════════════════
 
@@ -592,7 +599,10 @@ function _ptSummaryListHTML(p, claims) {
         html +=   '<div style="display:flex;gap:4px;align-items:center">';
         html +=     _cfFlagBtn(c, 'hx');
         html +=     '<button class="claim-action-btn claim-edit-btn" data-cid="' + c.id + '" data-pid="' + p.id + '" onclick="openClaimEdit(this)" title="Edit claim">✎</button>';
-        html +=     '<button class="claim-action-btn claim-del-btn"  data-cid="' + c.id + '" data-pid="' + p.id + '" onclick="deleteClaimBtn(this)" title="Delete claim">✕</button>';
+        // v5.78: no ✕ once a claim has gone to MSP — fix those in iClinic.
+        if (String(c.submitted) !== 'true') {
+          html +=   '<button class="claim-action-btn claim-del-btn"  data-cid="' + c.id + '" data-pid="' + p.id + '" onclick="deleteClaimBtn(this)" title="Delete claim">✕</button>';
+        }
         html +=   '</div>';
       }
       html +=   '</div>';
@@ -2046,6 +2056,14 @@ function deleteClaimBtn(btn) {
   var pid = btn.getAttribute('data-pid');
   var c   = st.claims.find(function(x) { return x.id != null && x.id !== '' && String(x.id) === String(cid); });
   if (!c) return;
+
+  // v5.78: a submitted claim is already in an iClinic CSV. Deleting it here
+  // does NOT retract it from MSP — it only drops the row, so the claim stays
+  // billed but vanishes from BigQuery. Change it in iClinic instead.
+  if (String(c.submitted) === 'true') {
+    showToast(c.fee + ' on ' + dispDate(c.date) + ' was already sent to MSP — change it in iClinic, not here', 'error');
+    return;
+  }
 
   if (!confirm('Delete ' + getFeeLabel(c.fee) + ' on ' + dispDate(c.date) + '?')) return;
 
