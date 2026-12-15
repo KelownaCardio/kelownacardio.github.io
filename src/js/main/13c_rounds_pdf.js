@@ -1,6 +1,12 @@
 // 13c_rounds_pdf.js — Meditech "SB Rounds List" PDF → room updates,
 //                     discharge flags and QuickChart paste lists
 // ═══════════════════════════════════════════════════════════════════
+// v5.76 (2026-12-13, Kathryn) — ROUNDS BOX STAYS OPEN ON DISCHARGE. Tapping
+//   Discharge in "Not on the Meditech list" used to close the box, so the PDF
+//   had to be dropped again. Now the box stays open: it sits one layer below
+//   the other popups (z-index 99) so the discharge steps, billing-gap summary
+//   and DOB edit open ON TOP of it, and it re-draws itself when each of those
+//   closes (discharged patient drops off). Closes only on the user's Close.
 // v5.61 (2026-11-19, Kathryn) — NEW button under the Meditech rounds-list
 //   button: "Export 'To See Today' list for QuickChart". Copies the
 //   off-service patients the signed-in doctor has flagged Today (same rule
@@ -37,8 +43,8 @@
 //   Missing patients (Kathryn 07:37): default KEEP; a "Discharge" button per
 //   patient runs the SAME flow as the card's D/C button (openDischModal:
 //   DOB check, MRP-gap gate, private-pay step, confirm discharge date,
-//   complex-discharge 78717 check). The rounds box closes while it runs and
-//   reopens on the same list (kept 30 min) with discharged patients gone.
+//   complex-discharge 78717 check). (v5.76: the box now stays open under
+//   the discharge steps — see top.)
 // v5.40 (2026-10-22) — ONE QuickChart list instead of three (Kathryn's
 //   paste tests 2026-10-22 17:09/17:12): a single "KGH Cardiology" list,
 //   CICU → 2W → 2S by bed, with the ward written into the bed field
@@ -459,6 +465,28 @@ function openRoundsPdf() {
   if (!_rl || !_rl.readAt || (Date.now() - _rl.readAt) > 30 * 60 * 1000) _rl = null;
   _rlRender();
   showModal('rl-modal');
+  _rlStayUnder();
+}
+
+// v5.76: keep the rounds box open underneath the discharge steps.
+// Every .overlay is z-index 100 and stacks in page order; rl-modal comes
+// after disch-modal in the page, so at the same level it would hide the
+// discharge box. One level lower puts every other popup on top of it.
+// When one of the discharge-flow popups closes, re-draw the list so a
+// discharged patient disappears from "Not on the Meditech list".
+var _rlObs = null;
+function _rlStayUnder() {
+  var m = document.getElementById('rl-modal');
+  if (m) m.style.zIndex = '99';
+  if (_rlObs || typeof MutationObserver !== 'function') return;
+  _rlObs = new MutationObserver(function () {
+    var rl = document.getElementById('rl-modal');
+    if (_rl && rl && rl.classList.contains('on')) _rlRender();
+  });
+  ['disch-modal', 'pt-summary-modal', 'pt-edit-modal', 'cv-picker-modal'].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) _rlObs.observe(el, { attributes: true, attributeFilter: ['class'] });
+  });
 }
 
 function rlPickFile(inp) {
@@ -651,12 +679,12 @@ function _rlRender() {
 }
 
 // v5.44: Discharge from the "Not on the Meditech list" section = exactly the
-// patient card's D/C button. The rounds box closes so the discharge steps
-// (and the patient summary, if there are billing gaps) are on top; reopen
-// the box to carry on with the same list.
+// patient card's D/C button. v5.76: the rounds box STAYS OPEN underneath
+// (_rlStayUnder) — the discharge steps open on top, and the list re-draws
+// when they close. Only the box's own Close button closes it.
 function rlDischarge(pid) {
   if (typeof openDischModal !== 'function') return;
-  hideModal('rl-modal');
+  _rlStayUnder();
   openDischModal(pid);
 }
 

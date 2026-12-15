@@ -1,5 +1,12 @@
 // 10_location.js — Location change screen + discharge modal
 //
+// v5.77 (2026-12-14, Kathryn): OUT-OF-PROVINCE ADDRESS REQUIRED. Reciprocal
+//   out-of-province (not Quebec) now also needs the home mailing address
+//   before discharge — MSP often asks for it and billing needs it to enter
+//   the claim in iClinic. Same photo of the Meditech Demographic Data panel.
+//   The email box now shows only when email is actually needed (private pay
+//   and Quebec); reciprocal patients are not invoiced, so no email is asked.
+//   Pairs with backend DataCheck v2.64 / Invoice v1.16.
 // v5.74 (2026-12-11): LOS/admitMs ignores phone-advice claims; 1411/1413
 //   count as admission (CCU-direct admits). Kathryn: Shold LOS.
 // v5.71 (2026-12-05): ICU comprehensive 1413–1443 count as MRP-type claims.
@@ -854,6 +861,9 @@ function _ppMissingDemogFields(p) {
   if (oop && !qc) {
     if (_ppBlankish(p.homeProvince)) out.push('province');
     if (_ppBlankish(p.homeHCN))      out.push('hcn');
+    // v5.77 (Kathryn 2026-12-14): home address too — MSP often asks for it,
+    // and it is on the same Demographic Data panel as for private pay.
+    if (_ppBlankish(p.homeAddress) && !priv) out.push('address');
   }
   // Private pay and Quebec are invoiced to the patient — the invoice has to
   // have somewhere to go. (Mazzoco's 2026-431 was issued with no address.)
@@ -975,14 +985,17 @@ function _ppDemogBlock(p) {
           'placeholder="Street, City, Prov, Postal" ' +
           'style="width:100%;margin-top:8px;padding:8px;border:.5px solid var(--border2);' +
           'border-radius:var(--rsm);font-size:14px">' +
-        '<div style="font-size:11px;color:var(--text2);margin-top:9px;line-height:1.5">' +
-          '<b>Email</b> \u2014 not in Meditech, ask the patient. This is where their ' +
-          'invoice gets sent.</div>' +
-        '<input id="pp-d-email" type="email" inputmode="email" autocapitalize="off" ' +
-          'spellcheck="false" value="' + esc(String(p.homeEmail || '').trim()) + '" ' +
-          'placeholder="name@example.com" ' +
-          'style="width:100%;margin-top:5px;padding:8px;border:.5px solid var(--border2);' +
-          'border-radius:var(--rsm);font-size:14px">' +
+        // v5.77: email only when it is needed (private pay / Quebec invoice).
+        (need.email
+          ? '<div style="font-size:11px;color:var(--text2);margin-top:9px;line-height:1.5">' +
+              '<b>Email</b> \u2014 not in Meditech, ask the patient. This is where their ' +
+              'invoice gets sent.</div>' +
+            '<input id="pp-d-email" type="email" inputmode="email" autocapitalize="off" ' +
+              'spellcheck="false" value="' + esc(String(p.homeEmail || '').trim()) + '" ' +
+              'placeholder="name@example.com" ' +
+              'style="width:100%;margin-top:5px;padding:8px;border:.5px solid var(--border2);' +
+              'border-radius:var(--rsm);font-size:14px">'
+          : '') +
       '</div>';
   }
 
