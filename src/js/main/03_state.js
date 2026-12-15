@@ -985,8 +985,18 @@ var BUILD_ID    = 'v4.51-2026-06-28-dedup-export';
 //   never deployed, so it only ever scored claims still on the Claims sheet
 //   (purged a few days after discharge). Pairs with BigQuery.gs v3.30 (q6
 //   'ringmaster'). No cache-format change, BUILD_ID not bumped.
-var APP_VERSION = 'v5.75';
-var APP_BUILT   = '2026-12-11';
+// v5.76 (2026-12-13, Kathryn): MEDITECH ROUNDS BOX STAYS OPEN — 13c_rounds_pdf.js.
+//   Discharge on a "Not on the Meditech list" patient closed the box and the
+//   PDF had to be dropped again. Box now stays open under the discharge
+//   steps and refreshes when they close. No cache-format change, BUILD_ID
+//   not bumped.
+// v5.77 (2026-12-14, Kathryn): OUT-OF-PROVINCE ADDRESS REQUIRED — 10_location.js.
+//   Reciprocal out-of-province (not Quebec) patients now need the home mailing
+//   address before discharge, as well as province + home health number. Email
+//   box shows only for private pay / Quebec. No cache-format change, BUILD_ID
+//   not bumped.
+var APP_VERSION = 'v5.77';
+var APP_BUILT   = '2026-12-14';
 
 // ─── v5.55: DEVICE USAGE ────────────────────────────────────────────
 // Counts kept on the device (localStorage, survives reloads), keyed
