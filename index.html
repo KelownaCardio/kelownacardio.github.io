@@ -3497,8 +3497,16 @@ var BUILD_ID    = 'v4.51-2026-06-28-dedup-export';
 //   address before discharge, as well as province + home health number. Email
 //   box shows only for private pay / Quebec. No cache-format change, BUILD_ID
 //   not bumped.
-var APP_VERSION = 'v5.77';
-var APP_BUILT   = '2026-12-14';
+// v5.78 (2026-12-15, Kathryn): SUBMITTED CLAIMS CANNOT BE DELETED IN THE
+//   PATIENT SUMMARY — 06c_patient_summary.js. The ✕ is hidden once a claim
+//   has gone to MSP and deleteClaimBtn refuses it. Cause: 13/12 the Sunday
+//   export wrote Pillar 33008 to the CSV at 17:05; the patient then went to
+//   CCU, the 33008 was deleted here at 18:39 and a 1411 added. The CSV had
+//   already been sent, so MSP kept the 33008 while the nightly sync found no
+//   row — 450 claims in the CSV, 449 in BigQuery. No cache-format change,
+//   BUILD_ID not bumped.
+var APP_VERSION = 'v5.78';
+var APP_BUILT   = '2026-12-15';
 
 // ─── v5.55: DEVICE USAGE ────────────────────────────────────────────
 // Counts kept on the device (localStorage, survives reloads), keyed
@@ -10120,6 +10128,13 @@ function _doRestoreCommit(pid, list, mode, isoDate) {
 // 06c_patient_summary.js — Patient summary "baseball card"
 // Shows patient demographics + all claims chronologically.
 // Opens as a bottom sheet modal.
+// v5.78 (2026-12-15, Kathryn): SUBMITTED CLAIMS CANNOT BE DELETED HERE.
+//   The ✕ is hidden for a claim already sent to MSP, and deleteClaimBtn
+//   refuses one if reached another way (the calendar gap-picker routes
+//   through it). Deleting here never retracted the claim from MSP — it
+//   only removed the row, so the warehouse lost a claim that had been
+//   billed. Same rule the Today's-claims ✕ (v5.72) and the ICU
+//   comprehensive replace already enforce.
 // v5.71 (2026-12-05): ICU comprehensive 1413–1443 shown/coloured as CCU.
 // ═══════════════════════════════════════════════════════
 
@@ -10711,7 +10726,10 @@ function _ptSummaryListHTML(p, claims) {
         html +=   '<div style="display:flex;gap:4px;align-items:center">';
         html +=     _cfFlagBtn(c, 'hx');
         html +=     '<button class="claim-action-btn claim-edit-btn" data-cid="' + c.id + '" data-pid="' + p.id + '" onclick="openClaimEdit(this)" title="Edit claim">✎</button>';
-        html +=     '<button class="claim-action-btn claim-del-btn"  data-cid="' + c.id + '" data-pid="' + p.id + '" onclick="deleteClaimBtn(this)" title="Delete claim">✕</button>';
+        // v5.78: no ✕ once a claim has gone to MSP — fix those in iClinic.
+        if (String(c.submitted) !== 'true') {
+          html +=   '<button class="claim-action-btn claim-del-btn"  data-cid="' + c.id + '" data-pid="' + p.id + '" onclick="deleteClaimBtn(this)" title="Delete claim">✕</button>';
+        }
         html +=   '</div>';
       }
       html +=   '</div>';
@@ -12165,6 +12183,14 @@ function deleteClaimBtn(btn) {
   var pid = btn.getAttribute('data-pid');
   var c   = st.claims.find(function(x) { return x.id != null && x.id !== '' && String(x.id) === String(cid); });
   if (!c) return;
+
+  // v5.78: a submitted claim is already in an iClinic CSV. Deleting it here
+  // does NOT retract it from MSP — it only drops the row, so the claim stays
+  // billed but vanishes from BigQuery. Change it in iClinic instead.
+  if (String(c.submitted) === 'true') {
+    showToast(c.fee + ' on ' + dispDate(c.date) + ' was already sent to MSP — change it in iClinic, not here', 'error');
+    return;
+  }
 
   if (!confirm('Delete ' + getFeeLabel(c.fee) + ' on ' + dispDate(c.date) + '?')) return;
 
@@ -26895,5 +26921,5 @@ function dbgCopyLast() {
 <div id="sync-guard">
   <div class="sync-guard-banner"><span class="sg-spin"></span>Refreshing latest patient data&#8230;</div>
 </div>
-<script>var BUILD_HASH = "c536e6db87e2";</script></body>
+<script>var BUILD_HASH = "613fce809317";</script></body>
 </html>
