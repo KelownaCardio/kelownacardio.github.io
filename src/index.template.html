@@ -1046,6 +1046,14 @@ input[type=file] { display:none; }
       <label style="margin-top:8px">Home address</label>
       <textarea id="f-home-address" rows="3" autocorrect="off" placeholder="Street, City, Province, Postal code" style="width:100%;padding:8px;border:.5px solid var(--border2);border-radius:var(--rsm);font-size:14px;font-family:inherit;resize:vertical"></textarea>
       <div style="margin-top:6px;font-size:10px;color:var(--text3);line-height:1.5">Find in Meditech: tap the <strong>&#9432;</strong> beside the patient's name (top right) &rarr; <strong>Contact</strong> tab &rarr; copy the ADDRESS block and type it here.</div>
+      <!-- v5.81 (Kathryn 2026-12-18): out-of-province patients get the SAME
+           card-capture pathway as private pay — above all the home health
+           care card, whose front and back carry the province, health number
+           and version code the discharge gate already refuses to let them
+           leave without. ppDocRender picks this host whenever OOP is ticked
+           and the province is not Quebec (Quebec routes to Private Pay at MSP
+           rates in apProvinceChange, so it arrives on the other block). -->
+      <div id="f-oopdoc-host" style="margin-top:10px"></div>
     </div>
     <!-- ── Private Pay ───────────────────────────────────────────── -->
     <div style="display:flex;align-items:center;gap:8px;margin-top:12px;padding-top:10px;border-top:.5px solid var(--border2)">
@@ -1053,12 +1061,17 @@ input[type=file] { display:none; }
       <label for="f-private" style="margin:0;font-weight:600;cursor:pointer">Private pay patient</label>
     </div>
     <div id="f-private-fields" style="display:none;margin-top:10px;padding:10px;background:var(--green-bg);border:.5px solid var(--green-t);border-radius:var(--rsm)">
+      <!-- v5.81 (Kathryn 2026-12-18): MSP is the DEFAULT basis and is listed
+           first; BCMA is the exception, for corporate coverage or an insured
+           tourist. Until v5.80 BCMA was pre-selected, so an ordinary self-pay
+           patient was priced at roughly double unless the doctor noticed. -->
       <label style="margin:0 0 6px">Billing rate</label>
       <div class="fl" style="gap:6px">
-        <button type="button" class="ap-list-pill on" id="f-private-rate-bcma" onclick="apPrivateRate('BCMA')">BCMA (private)</button>
-        <button type="button" class="ap-list-pill" id="f-private-rate-msp" onclick="apPrivateRate('MSP')">MSP rates</button>
+        <button type="button" class="ap-list-pill on" id="f-private-rate-msp" onclick="apPrivateRate('MSP')">MSP rates</button>
+        <button type="button" class="ap-list-pill" id="f-private-rate-bcma" onclick="apPrivateRate('BCMA')">BCMA (private)</button>
       </div>
-      <input id="f-private-rate" type="hidden" value="BCMA">
+      <input id="f-private-rate" type="hidden" value="MSP">
+      <div id="f-private-rate-why" style="font-size:10px;color:var(--text3);line-height:1.5;margin:-3px 0 0">Use <b>BCMA</b> only for corporate coverage or an insured tourist.</div>
       <!-- v5.79: patient email. The JS has read #f-home-email since v5.33 and
            apSubmit HARD-BLOCKS a private-pay add without a valid one, but the
            input itself was never in this card — so ticking "Private pay
@@ -1074,7 +1087,7 @@ input[type=file] { display:none; }
       <div id="f-home-email-msg" style="font-size:11px;line-height:1.45;color:var(--red-t)">Email is mandatory to deliver the invoice and MUST be confirmed with the patient as PHI will be included</div>
       <div id="f-email-confirm-row" style="margin-top:8px"></div>
       <div id="f-ppdoc-host" style="margin-top:10px"></div>
-      <div style="margin-top:6px;font-size:10px;color:var(--text3);line-height:1.5">Claims are entered as usual. After discharge this patient is held from the iClinic export and a patient invoice (default <strong>BCMA</strong> rates) is generated with a pay-online link.</div>
+      <div style="margin-top:6px;font-size:10px;color:var(--text3);line-height:1.5">Claims are entered as usual. After discharge this patient is held from the iClinic export and a patient invoice (default <strong>MSP</strong> rates) is generated with a pay-online link.</div>
     </div>
   </div>
 
