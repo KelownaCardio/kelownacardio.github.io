@@ -1046,6 +1046,14 @@ input[type=file] { display:none; }
       <label style="margin-top:8px">Home address</label>
       <textarea id="f-home-address" rows="3" autocorrect="off" placeholder="Street, City, Province, Postal code" style="width:100%;padding:8px;border:.5px solid var(--border2);border-radius:var(--rsm);font-size:14px;font-family:inherit;resize:vertical"></textarea>
       <div style="margin-top:6px;font-size:10px;color:var(--text3);line-height:1.5">Find in Meditech: tap the <strong>&#9432;</strong> beside the patient's name (top right) &rarr; <strong>Contact</strong> tab &rarr; copy the ADDRESS block and type it here.</div>
+      <!-- v5.81 (Kathryn 2026-12-18): out-of-province patients get the SAME
+           card-capture pathway as private pay — above all the home health
+           care card, whose front and back carry the province, health number
+           and version code the discharge gate already refuses to let them
+           leave without. ppDocRender picks this host whenever OOP is ticked
+           and the province is not Quebec (Quebec routes to Private Pay at MSP
+           rates in apProvinceChange, so it arrives on the other block). -->
+      <div id="f-oopdoc-host" style="margin-top:10px"></div>
     </div>
     <!-- ── Private Pay ───────────────────────────────────────────── -->
     <div style="display:flex;align-items:center;gap:8px;margin-top:12px;padding-top:10px;border-top:.5px solid var(--border2)">
@@ -1053,12 +1061,17 @@ input[type=file] { display:none; }
       <label for="f-private" style="margin:0;font-weight:600;cursor:pointer">Private pay patient</label>
     </div>
     <div id="f-private-fields" style="display:none;margin-top:10px;padding:10px;background:var(--green-bg);border:.5px solid var(--green-t);border-radius:var(--rsm)">
+      <!-- v5.81 (Kathryn 2026-12-18): MSP is the DEFAULT basis and is listed
+           first; BCMA is the exception, for corporate coverage or an insured
+           tourist. Until v5.80 BCMA was pre-selected, so an ordinary self-pay
+           patient was priced at roughly double unless the doctor noticed. -->
       <label style="margin:0 0 6px">Billing rate</label>
       <div class="fl" style="gap:6px">
-        <button type="button" class="ap-list-pill on" id="f-private-rate-bcma" onclick="apPrivateRate('BCMA')">BCMA (private)</button>
-        <button type="button" class="ap-list-pill" id="f-private-rate-msp" onclick="apPrivateRate('MSP')">MSP rates</button>
+        <button type="button" class="ap-list-pill on" id="f-private-rate-msp" onclick="apPrivateRate('MSP')">MSP rates</button>
+        <button type="button" class="ap-list-pill" id="f-private-rate-bcma" onclick="apPrivateRate('BCMA')">BCMA (private)</button>
       </div>
-      <input id="f-private-rate" type="hidden" value="BCMA">
+      <input id="f-private-rate" type="hidden" value="MSP">
+      <div id="f-private-rate-why" style="font-size:10px;color:var(--text3);line-height:1.5;margin:-3px 0 0">Use <b>BCMA</b> only for corporate coverage or an insured tourist.</div>
       <!-- v5.79: patient email. The JS has read #f-home-email since v5.33 and
            apSubmit HARD-BLOCKS a private-pay add without a valid one, but the
            input itself was never in this card — so ticking "Private pay
@@ -1074,7 +1087,7 @@ input[type=file] { display:none; }
       <div id="f-home-email-msg" style="font-size:11px;line-height:1.45;color:var(--red-t)">Email is mandatory to deliver the invoice and MUST be confirmed with the patient as PHI will be included</div>
       <div id="f-email-confirm-row" style="margin-top:8px"></div>
       <div id="f-ppdoc-host" style="margin-top:10px"></div>
-      <div style="margin-top:6px;font-size:10px;color:var(--text3);line-height:1.5">Claims are entered as usual. After discharge this patient is held from the iClinic export and a patient invoice (default <strong>BCMA</strong> rates) is generated with a pay-online link.</div>
+      <div style="margin-top:6px;font-size:10px;color:var(--text3);line-height:1.5">Claims are entered as usual. After discharge this patient is held from the iClinic export and a patient invoice (default <strong>MSP</strong> rates) is generated with a pay-online link.</div>
     </div>
   </div>
 
@@ -1853,6 +1866,26 @@ var FEES = [
   // 2026-07-17); private BCMA invoices are priced per component in Invoice.gs.
   { code:'ECHODOP', desc:'Echo with Doppler (33091 + 08679) — OOP / Private only',       amount:'$90.00',  cat:'Diagnostics', clr:'chip-teal'  },
   { code:'STRECHO', desc:'Stress Echo (08662 + 08679) — OOP / Private only',             amount:'$122.57', cat:'Diagnostics', clr:'chip-teal'  },
+  // v5.81 (2026-12-18): TEE bundles RESTORED. They shipped in v4.80 and were
+  // deleted on 2026-08-13 by commit a6517e5, whose own header says "version
+  // bump only in this file. New fee code 00081" — the TEE rows were silent
+  // collateral from a stale base, not a decision. TEE has therefore been
+  // unbillable in this app for four months. Values are Kathryn's own
+  // 2026-07-17 figures, unchanged; the backend never stopped supporting them
+  // (Config.gs VALID_FEE_CODES whitelists 08638/33057; Invoice.gs prices them
+  // at BCMA $325/$525 and MSP $43.52/$169.20).
+  //
+  // NOTE ON THE CODES (MSC Payment Schedule, May 31 2026, Cardiology 12-9/10):
+  //   33057 = Trans-esophageal echocardiography — PROCEDURE fee, $169.20.
+  //           S-prefixed, anaes. level 3, so wholly professional: no split.
+  //   08638 = Echocardiography (real time), $104.16 global / $43.52 prof.
+  //   08679 = Doppler echocardiography, $47.78 global / $18.50 prof.
+  // 33057 is the TEE itself — it is NOT contrast echo. Contrast echo is
+  // 33094 ($130.33), a TECHNICAL fee per vial, deliberately NOT added
+  // (Kathryn 2026-12-18): at KGH the hospital owns the contrast and the
+  // machine, so a physician claim for it would be refused or clawed back.
+  { code:'TEECARD', desc:'TEE by Cardiology (08679 + 08638 + 33057) — OOP / Private only', amount:'$231.22', cat:'Diagnostics', clr:'chip-teal'  },
+  { code:'TEEINT',  desc:'TEE interp only, anaesthesia (08679 + 08638) — OOP / Private only', amount:'$62.02',  cat:'Diagnostics', clr:'chip-teal'  },
 
   // ── Discharge / planning ────────────────────────────────────────
   { code:'78717',  desc:'Specialist discharge care plan for complex patients (extra)',    amount:'$82.19',  cat:'Discharge', clr:'chip-green' },
@@ -1894,7 +1927,20 @@ var ECHO_BUNDLES = {
                       { code: '08679', msp: 18.50  } ] },
   STRECHO: { label: 'Stress Echo',
              parts: [ { code: '08662', msp: 104.07 },
-                      { code: '08679', msp: 18.50  } ] }
+                      { code: '08679', msp: 18.50  } ] },
+  // v5.81: restored exactly as v4.80 had them. The per-component MSP split
+  // holds 08679 = $18.50 (as in the two bundles above), leaving 08638 =
+  // $43.52 and 33057 = $169.20 so the parts sum to the cluster total to the
+  // cent: 18.50 + 43.52 + 169.20 = $231.22, and 18.50 + 43.52 = $62.02.
+  // BCMA (Invoice.gs, April 2026 catalogue): 148 + 325 + 525 = $998, and
+  // 148 + 325 = $473.
+  TEECARD: { label: 'TEE by Cardiology',
+             parts: [ { code: '08679', msp: 18.50  },
+                      { code: '08638', msp: 43.52  },
+                      { code: '33057', msp: 169.20 } ] },
+  TEEINT:  { label: 'TEE interp only',
+             parts: [ { code: '08679', msp: 18.50  },
+                      { code: '08638', msp: 43.52  } ] }
 };
 
 // ── Derive FEE_RATES from the FEES catalogue ───────────────────────────
@@ -2528,6 +2574,30 @@ function selectIcd(code, label, dropdownId, hiddenId, inputId) {
 
 // 03_state.js — App state, local storage, Google Sheets sync
 // ═══════════════════════════════════════════════════════
+// v5.81 (2026-12-18): PRIVATE-PAY FLOW, STEPS 3–7 + THE TEE REGRESSION.
+//        1. TEE IS BILLABLE AGAIN. TEECARD/TEEINT shipped in v4.80 and were
+//           deleted on 2026-08-13 by commit a6517e5, whose own header reads
+//           "version bump only in this file. New fee code 00081" — collateral
+//           from a stale base, not a decision. TEE has been unbillable for
+//           four months. Restored with Kathryn's own 2026-07-17 figures; the
+//           backend never stopped supporting the component codes.
+//        2. THE CODE LABELS WERE CROSSED. Per MSC May 31 2026 (Cardiology
+//           12-9/12-10) 33057 is the TEE procedure fee ($169.20) and 08638 is
+//           echocardiography (real time) ($104.16). 08638 was labelled 'TEE'
+//           and 33057 'Contrast echo' in PP_INTERP_CODES. Contrast echo is
+//           33094 — a technical fee per vial, deliberately NOT added.
+//        3. MSP IS NOW THE DEFAULT RATE BASIS for private pay (BCMA only for
+//           corporate coverage or an insured tourist). BCMA was pre-selected,
+//           pricing ordinary self-pay patients at roughly double.
+//        4. DOCUMENT CAPTURE IS NAMED, NOT A PILE (step 3) — health card /
+//           insurance card front and back, policy pages, each labelled into
+//           the Drive filename. Extended to OUT-OF-PROVINCE (non-Quebec)
+//           patients, whose home card carries the province + health number
+//           the discharge gate already demands.
+//        5. COVERAGE ON THE LIST CARD (step 5) — Private MSP/BCMA or OOP,
+//           plus a red chip naming exactly what is still missing.
+//        6. "WHAT WILL BE SENT" (step 7) — services, total, destination and
+//           rate basis, shown before the discharge is committed.
 // v4.99 (2026-08-15): ARCHIVE RECALL FIX. "Pull claims" on a >7-day
 //        discharged patient loaded the claims but never the patient:
 //        pullArchivedPatient guarded the push with `if (!getP(p.id))`, and
@@ -3546,7 +3616,7 @@ var BUILD_ID    = 'v4.51-2026-06-28-dedup-export';
 //   photo path into homeEmailNote. _ppValidEmail now also refuses the
 //   known-fake forms the backend already refuses. Needs Config.gs v2.56.
 //   No cache-format change, BUILD_ID not bumped.
-var APP_VERSION = 'v5.80';
+var APP_VERSION = 'v5.81';
 var APP_BUILT   = '2026-12-18';
 
 // ─── v5.55: DEVICE USAGE ────────────────────────────────────────────
@@ -8022,7 +8092,7 @@ function wardHtml(ward) {
                  '</span>' +
                  rowPencilHtml(p, 'Edit') +
                '</div>' +
-               '<div class="wp-meta">' + calcAgeGender(p) + ' &bull; ' + mrpLabel(p) + '</div>' +
+               '<div class="wp-meta">' + calcAgeGender(p) + ' &bull; ' + mrpLabel(p) + coverageChip(p) + '</div>' +
                '<div class="wp-acts">' +
                  wardActBtns(p) +
                  addClaimBtnHtml(p) +
@@ -8268,7 +8338,7 @@ function offRow(p) {
   var lastSeen = lastSeenByGroup(p);
   // Row 3: Age (Sex) · MRP · Dx
   var ageSex   = ageGenderShort(p);
-  var row3     = esc(ageSex) + ' &bull; ' + mrpLabel(p) + lastBilledChip(p);
+  var row3     = esc(ageSex) + ' &bull; ' + mrpLabel(p) + lastBilledChip(p) + coverageChip(p);
   return '<div class="alpha-row pt-card' + (dn ? ' done' : '') + '">' +
     '<div class="card-body">' +
     '<div class="loc-col" data-pid="' + p.id + '" onclick="openLocationEditEl(this)" title="Tap to move patient">' +
@@ -8331,7 +8401,7 @@ function alphaRow(p) {
         '<span class="wp-name" data-pid="' + p.id + '" onclick="openSummaryEl(this)">' + esc(String(p.last || '')) + ', ' + esc(String(p.first || '')) + '</span>' +
         rowPencilHtml(p, '') +
       '</div>' +
-      '<div class="wp-meta">' + calcAgeGender(p) + ' &bull; ' + mrpLabel(p) + lastBilledChip(p) + lastSeen + '</div>' +
+      '<div class="wp-meta">' + calcAgeGender(p) + ' &bull; ' + mrpLabel(p) + lastBilledChip(p) + coverageChip(p) + lastSeen + '</div>' +
       '<div class="wp-acts">' + quickActBtns(p) +
         addClaimBtnHtml(p) +
       '</div>' +
@@ -8693,6 +8763,46 @@ function quickCCUBtn(btn) {
 function lastBilledChip(p) {
   if (!p.lastBilled || !claimedToday(p)) return '';
   return '<span class="chip chip-green" style="font-size:9px;padding:1px 6px">' + esc(p.lastBilled) + '</span>';
+}
+
+// ── v5.81: coverage on the list card (step 5 of the private-pay flow) ──
+// Who is NOT an ordinary MSP inpatient, visible without opening anybody.
+// Private pay and OOP take the invoice path, never the iClinic CSV, and the
+// doctor is the only person who can fix a missing address or email while the
+// patient is still in the building — so the gap is shown where they already
+// look, not only at discharge. The basis is on the chip because MSP and BCMA
+// differ by roughly double and a mis-set basis is otherwise invisible until
+// the invoice is built.
+function coverageChip(p) {
+  if (!p) return '';
+  var priv = (p.privatePay === true || String(p.privatePay).toLowerCase() === 'true');
+  var oop  = (p.oop === true || String(p.oop).toLowerCase() === 'true');
+  if (!priv && !oop) return '';
+  var out = '';
+  if (priv) {
+    var basis = (String(p.rateMode || '').trim().toUpperCase() === 'MSP') ? 'MSP' : 'BCMA';
+    out += '<span class="chip chip-purple" style="font-size:9px;padding:1px 6px">Private ' + basis + '</span>';
+  } else {
+    var prov = String(p.homeProvince || '').trim().toUpperCase();
+    out += '<span class="chip chip-blue" style="font-size:9px;padding:1px 6px">OOP' +
+           (prov ? ' ' + esc(prov) : '') + '</span>';
+  }
+  // Red only, and only for what is actually outstanding — same rule the
+  // discharge gate uses, so the card and the gate can never disagree.
+  if (typeof _ppMissingDemogFields === 'function') {
+    var miss = [];
+    try { miss = _ppMissingDemogFields(p) || []; } catch (e) { miss = []; }
+    var want = [];
+    if (miss.indexOf('address')  !== -1) want.push('ADDRESS');
+    if (miss.indexOf('email')    !== -1) want.push('EMAIL');
+    if (miss.indexOf('province') !== -1) want.push('PROVINCE');
+    if (miss.indexOf('hcn')      !== -1) want.push('HEALTH #');
+    if (want.length) {
+      out += '<span class="chip chip-red" style="font-size:9px;padding:1px 6px;font-weight:800">' +
+             want.join(' + ') + ' NEEDED</span>';
+    }
+  }
+  return out;
 }
 
 // Named wrappers for data-ward buttons (avoid inline quote issues)
@@ -15053,7 +15163,7 @@ async function _mergeAndReadmit() {
     p.privatePay = false; p.rateMode = '';
   } else if (!!((document.getElementById('f-private') || {}).checked)) {
     p.privatePay = true;
-    p.rateMode   = gv('f-private-rate') || p.rateMode || 'BCMA';
+    p.rateMode   = gv('f-private-rate') || p.rateMode || 'MSP';   // v5.81: MSP default
     // v5.33: homeAddress is KEPT — a private-pay invoice is mailed there and
     // the discharge gate requires it. It used to be blanked here and in the
     // Edit Patient modal, silently undoing an address captured earlier.
@@ -16065,16 +16175,22 @@ function apToggleOOP() {
       var el = document.getElementById(id); if (el) { el.value = ''; el.style.cssText = ''; }
     });
     var qc = document.getElementById('f-qc-warn'); if (qc) qc.style.display = 'none';
+    _ppDocPending.f = [];          // v5.81: collapse → drop un-uploaded shots
+    ppDocRender('f', null);        // clears whichever host was showing
   } else {
     var _priv = document.getElementById('f-private');
     if (_priv && _priv.checked) { _priv.checked = false; if (typeof apTogglePrivate === 'function') apTogglePrivate(); }
     apProvinceChange();
+    ppDocRender('f', null);        // v5.81: draw the OOP card-capture block
   }
 }
 function apProvinceChange() {
   var v = (document.getElementById('f-home-province') || {}).value || '';
   var qc = document.getElementById('f-qc-warn');
   if (qc) qc.style.display = (v === 'QC') ? 'block' : 'none';
+  // v5.81: the OOP capture block is non-Quebec only — redraw so picking QC
+  // retires it before the private-pay switch below takes over.
+  if (typeof ppDocRender === 'function') ppDocRender('f', null);
   // v5.33 (Kathryn 2026-09-24): Quebec is outside the reciprocal agreement,
   // so it is billed exactly like private pay at MSP rates. Picking Quebec
   // moves the patient straight onto the Private Pay block (MSP selected),
@@ -16099,12 +16215,12 @@ function apTogglePrivate() {
     // Private pay and Out-of-Province are mutually exclusive categories.
     var oop = document.getElementById('f-oop');
     if (oop && oop.checked) { oop.checked = false; if (typeof apToggleOOP === 'function') apToggleOOP(); }
-    apPrivateRate((document.getElementById('f-private-rate') || {}).value || 'BCMA');
+    apPrivateRate((document.getElementById('f-private-rate') || {}).value || 'MSP');
     ppDocRender('f', null);
     apEmailCheck();                 // v5.79: draw the confirm row
   } else {
-    var rm = document.getElementById('f-private-rate'); if (rm) rm.value = 'BCMA';
-    apPrivateRate('BCMA');
+    var rm = document.getElementById('f-private-rate'); if (rm) rm.value = 'MSP';
+    apPrivateRate('MSP');
     // v5.33: collapse → clear, so a hidden block never submits stale data.
     var em = document.getElementById('f-home-email'); if (em) { em.value = ''; em.style.cssText = 'font-size:16px;margin-bottom:4px'; }
     var pc = document.getElementById('f-private'); if (pc) pc.removeAttribute('data-qc');
@@ -16122,8 +16238,14 @@ function _apPrivateIsQc(p) {
   if (pc && pc.getAttribute('data-qc') === '1') return true;
   return !!(p && /^(qc|pq|quebec)/i.test(String(p.homeProvince || '').trim()));
 }
+// v5.81 (Kathryn 2026-12-18): MSP IS THE DEFAULT RATE BASIS FOR PRIVATE PAY.
+// BCMA applies only to corporate coverage or an insured tourist, and the
+// physician picks one or the other at intake. Until v5.80 this defaulted to
+// BCMA, which silently priced an ordinary self-pay patient at roughly twice
+// the MSP rate (33091 BCMA $691 vs MSP prof $71.50). Anything unrecognised
+// now falls to MSP — the cheaper, correct-by-default basis.
 function apPrivateRate(mode) {
-  mode = (mode === 'MSP') ? 'MSP' : 'BCMA';
+  mode = (mode === 'BCMA') ? 'BCMA' : 'MSP';
   var hid = document.getElementById('f-private-rate'); if (hid) hid.value = mode;
   var b = document.getElementById('f-private-rate-bcma');
   var m = document.getElementById('f-private-rate-msp');
@@ -16279,7 +16401,7 @@ function _ppEmailUnableRender() {
            'Meditech has no email field, so photograph the Contact tab \u2014 the clerk needs a ' +
            'phone number or next of kin to reach this patient.</div>' +
          '<button type="button" class="btn btn-s" style="margin:8px 0 0;width:100%" ' +
-           'onclick="ppDocPick(\'f\')">\ud83d\udcf7 Photograph Meditech Contact tab</button>' +
+           'onclick="ppDocPick(\'f\',\'Meditech Contact tab\')">\ud83d\udcf7 Photograph Meditech Contact tab</button>' +
          (shots ? '<div style="margin-top:6px;font-size:12px;font-weight:700;color:var(--green-t)">\u2713 ' +
                   shots + ' photo' + (shots === 1 ? '' : 's') + ' attached</div>' : '') +
        '</div>' +
@@ -16725,10 +16847,12 @@ async function apSubmit(addToList, _skipDupCheck) {
     p.homeHCN      = gv('f-home-hcn');
     p.homeAddress  = gv('f-home-address');
   }
-  // Private Pay billing (mutually exclusive with OOP). rateMode default BCMA.
+  // Private Pay billing (mutually exclusive with OOP). v5.81: rateMode default
+  // MSP — the pill is pre-selected MSP and the hidden input always carries a
+  // value, so this fallback only fires if the block is missing entirely.
   if ((document.getElementById('f-private') || {}).checked) {
     p.privatePay = true;
-    p.rateMode   = gv('f-private-rate') || 'BCMA';
+    p.rateMode   = gv('f-private-rate') || 'MSP';
     p.homeEmail  = gv('f-home-email');   // v5.33: mandatory at intake
     p.homeEmailConfirmedAt = _ppEmailConfirmedAt;   // v5.79 (Config v2.56)
     p.homeEmailNote        = _ppEmailNote;
@@ -17239,6 +17363,10 @@ function clearAddForm() {
   if (typeof apToggleOOP === 'function') apToggleOOP();
   var privCb = document.getElementById('f-private'); if (privCb) privCb.checked = false;
   if (typeof apTogglePrivate === 'function') apTogglePrivate();
+  // v5.81: which capture rows were expanded, and how many policy pages were
+  // offered, belong to the patient just finished — not the next one.
+  Object.keys(_ppDocOpen).forEach(function(k) { if (k.indexOf('f|') === 0) delete _ppDocOpen[k]; });
+  delete _ppDocPolPages.f;
   // v4.19: reset billing location pills to Inpatient default.
   apBillingLocPill('I');
   // v5.29: reset Pacemaker Discharge's submit-button emphasis for the next
@@ -18662,8 +18790,37 @@ function buildOCRCorrections(savedPatient) {
 // a card legible at ~150–400 KB — the same size class ocrSticker already
 // sends through the relay every day.
 var PPDOC_MAX = 1400;   // long side; a card stays legible, ~150–400 KB
-var _ppDocPending = { f: [], pe: [] };   // data URLs not yet uploaded, per form
-var _ppDocRetry   = {};                  // pid → data URLs whose upload failed
+// v5.81: pending photos are now {url, label} rather than bare data URLs, so
+// the clerk's folder says WHAT each image is. _ppDocRetry holds the same
+// shape; both are in-memory only, so there is nothing to migrate.
+var _ppDocPending = { f: [], pe: [] };   // {url,label} not yet uploaded, per form
+var _ppDocRetry   = {};                  // pid → {url,label} whose upload failed
+
+// ── v5.81: WHAT WE ASK FOR, AS SEPARATE NAMED SHOTS ──────────────────
+// Until v5.80 this was one "Photo insurance documents or cards" button and
+// an undifferentiated pile of JPEGs. A pile does not tell the clerk whether
+// the back of the card was ever taken, and the back is where the policy and
+// group numbers live — so a missing back was invisible until the invoice
+// was already being built.
+//
+// Kathryn 2026-12-18: the SAME pathway applies to out-of-province patients
+// (non-Quebec), whose home health care card carries the province and health
+// number the discharge gate already refuses to let them leave without.
+// Quebec needs no separate arm — apProvinceChange has routed Quebec onto the
+// Private Pay block at MSP rates since v5.33, so it arrives here already.
+//
+// All three kinds are offered to both coverage types on purpose: an OOP
+// patient may also carry travel or employer insurance, and an optional row
+// nobody taps costs nothing. ⚠️ Still NO credit-card capture (PCI DSS) — the
+// card stays on file in Wix.
+var PP_DOC_KINDS = [
+  { key:'hc',  icon:'🪪', label:'Home health care card',         parts:['Front','Back'] },
+  { key:'ins', icon:'💳', label:'Private insurance card',        parts:['Front','Back'] },
+  { key:'pol', icon:'📄', label:'Insurance policy / documents',  parts:['Page 1'] }
+];
+var _ppDocOpen      = {};   // prefix+'|'+key → expanded?
+var _ppDocPolPages  = {};   // prefix → how many policy pages are offered
+var _ppDocNextLabel = '';   // label for the shot the file input is about to take
 
 function _ppDocShrink(dataUrl, cb) {
   var img = new Image();
@@ -18682,31 +18839,102 @@ function _ppDocShrink(dataUrl, cb) {
   img.src = dataUrl;
 }
 
-// Render the photo block into <prefix>-ppdoc-host. p = the saved patient
+// Which host does this form draw into? Private pay and OOP are mutually
+// exclusive (each toggle unticks the other), so only one is ever visible —
+// they share _ppDocPending[prefix] and the whole upload path is unchanged.
+// The hidden one is emptied so a stale file input can never be clicked.
+function _ppDocHost(prefix) {
+  if (prefix !== 'f') return document.getElementById(prefix + '-ppdoc-host');
+  var ph = document.getElementById('f-ppdoc-host');
+  var oh = document.getElementById('f-oopdoc-host');
+  var priv = !!((document.getElementById('f-private') || {}).checked);
+  var oop  = !!((document.getElementById('f-oop')     || {}).checked);
+  var qc   = /^QC$/i.test(String((document.getElementById('f-home-province') || {}).value || '').trim());
+  if (priv) { if (oh) oh.innerHTML = ''; return ph; }
+  // Quebec is handled on the Private Pay block; the OOP arm is non-Quebec.
+  if (oop && !qc) { if (ph) ph.innerHTML = ''; return oh; }
+  if (ph) ph.innerHTML = ''; if (oh) oh.innerHTML = '';
+  return null;
+}
+
+// How many shots are banked for one kind — pending now, plus whatever a
+// previous session already uploaded (we only know the TOTAL for those, so a
+// saved count is reported separately rather than guessed per kind).
+function _ppDocCount(prefix, key) {
+  var n = 0;
+  (_ppDocPending[prefix] || []).forEach(function(it) {
+    if (it && it.key === key) n++;
+  });
+  return n;
+}
+
+// Render the capture block into the visible host. p = the saved patient
 // (Edit Patient) or null (Add Patient — nothing saved yet).
 function ppDocRender(prefix, p) {
-  var host = document.getElementById(prefix + '-ppdoc-host');
+  var host = _ppDocHost(prefix);
   if (!host) return;
   var pend  = _ppDocPending[prefix] || [];
   var saved = p ? (parseInt(p.ppDocs, 10) || 0) : 0;
-  var h = '<label style="margin:0 0 6px">Insurance documents / cards <span style="font-weight:400;color:var(--text3)">(optional)</span></label>' +
-    '<input type="file" id="' + prefix + '-ppdoc-file" accept="image/*" multiple style="display:none" ' +
-      'onchange="ppDocFileChosen(\'' + prefix + '\', this)">' +
-    '<button type="button" class="btn btn-s" style="margin:0;width:100%" ' +
-      'onclick="ppDocPick(\'' + prefix + '\')">📷 Photo insurance documents or cards</button>' +
-    '<div style="margin-top:5px;font-size:10px;color:var(--text3);line-height:1.5">' +
-      'Front and back of each insurance card, or the policy page. ' +
-      'Saved to the patient’s invoice folder for the billing clerk. ' +
-      '<b>Do not photograph credit cards.</b></div>';
+  var oopArm = (host.id === 'f-oopdoc-host');
+
+  var h = '<label style="margin:0 0 6px">' +
+            (oopArm ? 'Home health care card / insurance' : 'Insurance documents / cards') +
+            ' <span style="font-weight:400;color:var(--text3)">(optional)</span></label>' +
+    '<input type="file" id="' + prefix + '-ppdoc-file" accept="image/*" capture="environment" multiple ' +
+      'style="display:none" onchange="ppDocFileChosen(\'' + prefix + '\', this)">';
+
+  PP_DOC_KINDS.forEach(function(d) {
+    var parts = (d.key === 'pol')
+      ? _ppDocPolParts(prefix)
+      : d.parts;
+    var got  = _ppDocCount(prefix, d.key);
+    var all  = got >= parts.length;
+    var open = !!_ppDocOpen[prefix + '|' + d.key];
+    h += '<button type="button" class="btn btn-s" style="margin:0 0 5px;width:100%;text-align:left;' +
+           'display:flex;align-items:center;gap:8px' +
+           (all ? ';background:var(--green-bg);border-color:#7ec49a;color:var(--green-t)' : '') + '" ' +
+           'onclick="ppDocToggleKind(\'' + prefix + '\',\'' + d.key + '\')">' +
+           '<span style="font-size:17px">' + d.icon + '</span>' +
+           '<span>' + (all ? '✓ ' : '') + d.label +
+             (got ? ' <span style="font-weight:400">— ' + got + ' of ' + parts.length + ' captured</span>' : '') +
+           '</span></button>';
+    if (!open) return;
+    h += '<div style="padding:0 0 7px 12px">';
+    parts.forEach(function(part, i) {
+      var done = _ppDocHasPart(prefix, d.key, part);
+      h += '<button type="button" class="btn btn-s" style="margin:0 0 4px;width:100%;text-align:left;' +
+             'padding:9px 11px;font-size:11px' +
+             (done ? ';background:var(--green-bg);border-color:#7ec49a;color:var(--green-t)' : '') + '" ' +
+             'onclick="ppDocShoot(\'' + prefix + '\',\'' + d.key + '\',\'' + esc(part) + '\')">' +
+             (done ? '✓ ' + esc(part) + ' captured — retake' : '📷 Capture ' + esc(part)) +
+           '</button>';
+    });
+    if (d.key === 'pol') {
+      h += '<button type="button" class="btn btn-s" style="margin:0;width:100%;text-align:left;' +
+             'padding:9px 11px;font-size:11px;border-style:dotted" ' +
+             'onclick="ppDocAddPage(\'' + prefix + '\')">+ &nbsp;Add another page</button>';
+    }
+    h += '</div>';
+  });
+
+  h += '<div style="margin-top:3px;font-size:10px;color:var(--text3);line-height:1.5">' +
+         (oopArm
+           ? 'The <b>front and back</b> of the home province card — the back carries the version code. '
+           : 'Front and back of each insurance card, or the policy page. ') +
+         'Saved to the patient’s invoice folder for the billing clerk. ' +
+         '<b>Do not photograph credit cards.</b></div>';
+
   if (saved) {
     h += '<div style="margin-top:6px;font-size:12px;font-weight:700;color:var(--green-t)">✓ ' +
          saved + ' photo' + (saved === 1 ? '' : 's') + ' already saved to the invoice folder</div>';
   }
   if (pend.length) {
     h += '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">';
-    pend.forEach(function(u, i) {
+    pend.forEach(function(it, i) {
       h += '<div style="position:relative;width:64px;height:64px;border:.5px solid var(--border2);border-radius:6px;overflow:hidden;background:#fff">' +
-             '<img src="' + u + '" style="width:100%;height:100%;object-fit:cover" alt="">' +
+             '<img src="' + it.url + '" style="width:100%;height:100%;object-fit:cover" alt="">' +
+             '<div style="position:absolute;left:0;right:0;bottom:0;background:rgba(0,0,0,.55);color:#fff;' +
+               'font-size:8px;line-height:1.3;padding:1px 2px;text-align:center">' + esc(it.label || '') + '</div>' +
              '<button type="button" onclick="ppDocRemove(\'' + prefix + '\',' + i + ')" ' +
                'style="position:absolute;top:1px;right:1px;width:20px;height:20px;border:none;border-radius:10px;' +
                'background:rgba(0,0,0,.6);color:#fff;font-size:12px;line-height:20px;padding:0;cursor:pointer">✕</button>' +
@@ -18719,7 +18947,48 @@ function ppDocRender(prefix, p) {
   host.innerHTML = h;
 }
 
-function ppDocPick(prefix) {
+// Policy/documents grows a page at a time; the others are fixed front/back.
+function _ppDocPolParts(prefix) {
+  var n = Math.max(1, parseInt(_ppDocPolPages[prefix], 10) || 1);
+  var out = [];
+  for (var i = 1; i <= n; i++) out.push('Page ' + i);
+  return out;
+}
+function _ppDocHasPart(prefix, key, part) {
+  return (_ppDocPending[prefix] || []).some(function(it) {
+    return it && it.key === key && it.part === part;
+  });
+}
+function ppDocToggleKind(prefix, key) {
+  var k = prefix + '|' + key;
+  _ppDocOpen[k] = !_ppDocOpen[k];
+  ppDocRender(prefix, _ppDocEditPatient(prefix));
+}
+function ppDocAddPage(prefix) {
+  _ppDocPolPages[prefix] = (parseInt(_ppDocPolPages[prefix], 10) || 1) + 1;
+  ppDocRender(prefix, _ppDocEditPatient(prefix));
+}
+function _ppDocEditPatient(prefix) {
+  var p = (prefix === 'pe' && window._ppDocEditPid) ? getP(window._ppDocEditPid) : null;
+  return (p && p.id) ? p : null;
+}
+
+// Open the camera for ONE named shot. The label rides with the image to the
+// backend, which puts it in the Drive filename.
+function ppDocShoot(prefix, key, part) {
+  var d = null;
+  PP_DOC_KINDS.forEach(function(x) { if (x.key === key) d = x; });
+  _ppDocNextLabel = { key: key, part: part, label: (d ? d.label : 'document') + ' — ' + part };
+  var inp = document.getElementById(prefix + '-ppdoc-file');
+  if (inp) { inp.value = ''; inp.click(); }
+}
+
+// Kept for callers that just want the picker with no particular label
+// (09_patient.js:1582 "Photograph Meditech Contact tab" uses this).
+function ppDocPick(prefix, label) {
+  _ppDocNextLabel = label
+    ? { key: 'other', part: '', label: String(label) }
+    : { key: 'other', part: '', label: 'insurance' };
   var inp = document.getElementById(prefix + '-ppdoc-file');
   if (inp) { inp.value = ''; inp.click(); }
 }
@@ -18727,15 +18996,28 @@ function ppDocPick(prefix) {
 function ppDocFileChosen(prefix, input) {
   var files = Array.prototype.slice.call((input && input.files) || []);
   if (!files.length) return;
-  var p = (prefix === 'pe' && window._ppDocEditPid) ? getP(window._ppDocEditPid) : null;
+  var tag = _ppDocNextLabel || { key: 'other', part: '', label: 'insurance' };
+  var p = _ppDocEditPatient(prefix);
+  // A retake replaces the earlier shot of the same part rather than stacking
+  // a second copy the clerk then has to choose between.
+  if (tag.key !== 'other' && tag.part) {
+    _ppDocPending[prefix] = (_ppDocPending[prefix] || []).filter(function(it) {
+      return !(it && it.key === tag.key && it.part === tag.part);
+    });
+  }
   // One at a time: two 3000px decodes side by side is exactly the Android
   // OOM the v5.14 budget exists to prevent.
   (function next(i) {
     if (i >= files.length) return;
     photoFileToDataUrl(files[i], function(url) {
       _ppDocShrink(url, function(small) {
-        (_ppDocPending[prefix] = _ppDocPending[prefix] || []).push(small);
-        ppDocRender(prefix, (p && p.id) ? p : null);
+        (_ppDocPending[prefix] = _ppDocPending[prefix] || []).push({
+          url: small,
+          key: tag.key,
+          part: files.length > 1 ? (tag.part ? tag.part + ' (' + (i + 1) + ')' : '') : tag.part,
+          label: files.length > 1 ? tag.label + ' (' + (i + 1) + ')' : tag.label
+        });
+        ppDocRender(prefix, p);
         // v5.79: the "patient unable to confirm" sheet counts these photos to
         // enable Continue, so redraw it while it is the open sheet.
         if (prefix === 'f' && _ppEmailSheet === 'unable') _ppEmailUnableRender();
@@ -18752,14 +19034,17 @@ function ppDocFileChosen(prefix, input) {
 function ppDocRemove(prefix, i) {
   var arr = _ppDocPending[prefix] || [];
   arr.splice(i, 1);
-  var p = (prefix === 'pe' && window._ppDocEditPid) ? getP(window._ppDocEditPid) : null;
-  ppDocRender(prefix, (p && p.id) ? p : null);
+  ppDocRender(prefix, _ppDocEditPatient(prefix));
 }
 
 // One upload. Resolves with the server result or throws. One retry: on the
 // relay it fails over to /exec (like push()); otherwise after a 3 s pause.
-function _ppDocSend(p, dataUrl) {
-  var b64 = String(dataUrl || '').split(',')[1] || '';
+function _ppDocSend(p, item) {
+  // v5.81: item is {url,label}. Tolerates a bare data URL so anything parked
+  // in _ppDocRetry by an older build in this same tab still uploads.
+  if (typeof item === 'string') item = { url: item, label: 'insurance' };
+  item = item || {};
+  var b64 = String(item.url || '').split(',')[1] || '';
   var body = JSON.stringify({
     action:    'savePpDoc',
     key:       SHARED_KEY,
@@ -18769,6 +19054,7 @@ function _ppDocSend(p, dataUrl) {
     phn:       p.phn   || '',
     image:     b64,
     mediaType: 'image/jpeg',
+    label:     String(item.label || 'insurance'),   // v5.81 → Drive filename
     by:        (st.doc && st.doc.alias) || ''
   });
   function attempt() {
@@ -19535,9 +19821,16 @@ var PP_INTERP_CODES = {
   '8679':  'Echo — Doppler',
   '08662': 'Stress echo',
   '8662':  'Stress echo',
-  '08638': 'TEE',
-  '8638':  'TEE',
-  '33057': 'Contrast echo',
+  // v5.81: these two were crossed. Per the MSC Payment Schedule May 31 2026
+  // (Cardiology 12-9/12-10): 33057 is "Trans-esophageal echocardiography —
+  // procedure fee" ($169.20) and 08638 is "Echocardiography (real time)"
+  // ($104.16). 08638 was labelled 'TEE' and 33057 'Contrast echo'; neither
+  // was right, and contrast echo is a third code entirely (33094, a technical
+  // fee per vial, not billable by us). These labels are what the discharge
+  // gate reads back to the doctor, so a wrong one here invites the wrong code.
+  '08638': 'Echo \u2014 real time',
+  '8638':  'Echo \u2014 real time',
+  '33057': 'TEE',
   '33018': 'ECG interpretation',
   '00081': 'Emergency bedside care',
   '81':    'Emergency bedside care'
@@ -19561,6 +19854,131 @@ function _ppIsPrivateOrOOP(p) {
   if (!p) return false;
   return (p.privatePay === true || String(p.privatePay).toLowerCase() === 'true') ||
          (p.oop === true || String(p.oop).toLowerCase() === 'true');
+}
+
+// ── v5.81: "what will be sent" (step 7 of the private-pay flow) ──────
+// The last screen before a private-pay discharge is committed. Until v5.80
+// the doctor confirmed a discharge and the invoice was assembled later, out
+// of sight — Mazzoco's 2026-431 went out with no address and had to be
+// reissued as 431_UPDATED. This states the three facts that decide whether
+// the invoice is right BEFORE the discharge is final: what is being charged,
+// where it is going, and on which rate basis.
+//
+// HONESTY ABOUT THE TOTAL: on MSP basis the figure is exact — the app stamps
+// feeAmount on every claim and the invoice reads the same number. On BCMA it
+// is NOT, because BCMA_RATES lives only in Invoice.gs. Copying that table
+// into the frontend would create a second source of truth for money, which
+// is precisely the drift that left FEES and Invoice.gs disagreeing about
+// 33030/33093. So BCMA shows the services and says plainly that the invoice
+// builder prices them.
+function _ppStayClaims(p) {
+  var pd = String((p && p.phn) || '').replace(/\D/g, '');
+  if (!pd) return [];
+  var out = [];
+  (st.claims || []).forEach(function(c) {
+    if (!c) return;
+    if (String(c.phn || '').replace(/\D/g, '') !== pd) return;
+    out.push(c);
+  });
+  out.sort(function(a, b) { return _ppDayNum(a.date) - _ppDayNum(b.date); });
+  return out;
+}
+// DD/MM/YYYY → sortable number. Returns 0 for anything unparseable so a bad
+// date sorts first and is visible rather than silently dropped.
+function _ppDayNum(d) {
+  var m = String(d || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!m) return 0;
+  return parseInt(m[3], 10) * 10000 + parseInt(m[2], 10) * 100 + parseInt(m[1], 10);
+}
+function _ppShortDate(d) {
+  var m = String(d || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!m) return String(d || '');
+  var MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  return parseInt(m[1], 10) + ' ' + (MON[parseInt(m[2], 10) - 1] || '');
+}
+function _ppMoney(n) {
+  return '$' + Number(n).toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function _ppWhatWillBeSent(p) {
+  var priv = (p.privatePay === true || String(p.privatePay).toLowerCase() === 'true');
+  var qc   = /^(qc|pq|quebec)/i.test(String(p.homeProvince || '').trim());
+  if (!priv && !qc) return '';            // reciprocal OOP bills MSP, no invoice
+  var basis = (String(p.rateMode || '').trim().toUpperCase() === 'MSP') ? 'MSP' : 'BCMA';
+  var claims = _ppStayClaims(p);
+  if (!claims.length) {
+    return '<div style="background:var(--red-bg,#fbeaea);border:1px solid var(--red-t,#8a1a1a);' +
+        'border-radius:var(--r);padding:12px 13px;margin-bottom:12px">' +
+        '<div style="font-size:11px;font-weight:800;letter-spacing:.4px;color:var(--red-t,#8a1a1a)">' +
+          'NOTHING TO INVOICE</div>' +
+        '<div style="font-size:13px;margin-top:4px;line-height:1.45">No claims are recorded for ' +
+          'this patient, so the invoice would be empty.</div></div>';
+  }
+
+  var total = 0, unpriced = 0, rows = '';
+  claims.forEach(function(c) {
+    var code = String(c.feeCode || c.fee || '').replace(/\.0+$/, '');
+    var u    = parseInt(c.units, 10) || 1;
+    var amt  = parseFloat(c.feeAmount);
+    if (isNaN(amt) || amt <= 0) {
+      amt = (typeof FEE_RATES !== 'undefined' && FEE_RATES[code] != null) ? Number(FEE_RATES[code]) : NaN;
+    }
+    var line = isNaN(amt) ? NaN : amt * u;
+    if (isNaN(line)) unpriced++; else total += line;
+    rows += '<div style="display:flex;gap:6px;padding:1px 0">' +
+              '<span style="color:var(--text3);width:52px;flex:none">' + esc(_ppShortDate(c.date)) + '</span>' +
+              '<span style="flex:1">' + esc(code) + (u > 1 ? ' &times;' + u : '') +
+                (PP_INTERP_CODES[code] ? ' <span style="color:var(--text3)">' +
+                   esc(PP_INTERP_CODES[code]) + '</span>' : '') + '</span>' +
+              '<span style="font-weight:700">' + (isNaN(line) ? '—' : esc(_ppMoney(line))) + '</span>' +
+            '</div>';
+  });
+
+  var email = String(p.homeEmail || '').trim();
+  var conf  = String(p.homeEmailConfirmedAt || '').trim();
+  var span  = _ppShortDate(claims[0].date) +
+              (claims.length > 1 && claims[claims.length - 1].date !== claims[0].date
+                ? ' – ' + _ppShortDate(claims[claims.length - 1].date) : '');
+
+  var head = conf
+    ? '<div style="background:var(--green-bg,#e6f5ec);border:1px solid #7ec49a;border-radius:var(--r);' +
+        'padding:13px;margin:0 0 10px">' +
+        '<div style="font-size:11px;font-weight:800;letter-spacing:.4px;color:var(--green-t,#1a7a4a)">' +
+          '✓ READY TO INVOICE</div>' +
+        '<div style="font-size:13px;margin-top:4px;line-height:1.45">Email confirmed with the patient — ' +
+          esc(conf) + '.</div></div>'
+    : '<div style="background:#fff3cd;border:1px solid var(--amber-t);border-radius:var(--r);' +
+        'padding:13px;margin:0 0 10px">' +
+        '<div style="font-size:11px;font-weight:800;letter-spacing:.4px;color:var(--amber-t)">' +
+          'NOT READ BACK TO THE PATIENT</div>' +
+        '<div style="font-size:13px;margin-top:4px;line-height:1.45">The address on file was typed but ' +
+          'never confirmed aloud. The invoice carries PHI.</div></div>';
+
+  return head +
+    '<div style="background:var(--surface,#fff);border:.5px solid var(--border);border-radius:var(--r);' +
+      'padding:12px 13px;margin-bottom:12px">' +
+      '<div style="font-size:11px;font-weight:700;color:var(--text2);text-transform:uppercase;' +
+        'letter-spacing:.5px;margin-bottom:8px">What will be sent</div>' +
+      '<div style="font-size:12px;line-height:1.7">' + rows + '</div>' +
+      '<div style="display:flex;gap:6px;border-top:1px solid var(--border);margin-top:7px;padding-top:7px;' +
+        'font-size:12px">' +
+        '<span style="flex:1;font-weight:700">Services ' + esc(span) + '</span>' +
+        '<span style="font-weight:800">' + esc(_ppMoney(total)) +
+          (unpriced ? ' + ' + unpriced + ' unpriced' : '') + '</span>' +
+      '</div>' +
+      (basis === 'BCMA'
+        ? '<div style="font-size:11px;color:var(--amber-t);margin-top:6px;line-height:1.5">' +
+            'That total is the <b>MSP</b> value of these services. This patient is set to ' +
+            '<b>BCMA</b>, so the invoice will be priced higher — the exact figure is calculated ' +
+            'when the invoice is built.</div>'
+        : '') +
+      '<div style="font-size:12px;color:var(--text2);line-height:1.9;margin-top:7px">' +
+        '<div>To <span style="float:right;color:var(--text)">' +
+          (email ? esc(email) : '<b style="color:var(--red-t,#8a1a1a)">no email</b>') + '</span></div>' +
+        '<div>Rate basis <span style="float:right;color:var(--text)">' + esc(basis) +
+          (basis === 'MSP' ? '' : ' (private)') + '</span></div>' +
+      '</div>' +
+    '</div>';
 }
 
 // Step 0 body. Rendered into disch-body by _cvProceedDischarge.
@@ -19589,6 +20007,7 @@ function _ppStepInterp(pid) {
       status +
     '</div>' +
     _ppDemogBlock(p) +
+    _ppWhatWillBeSent(p) +
     '<div style="display:flex;flex-direction:column;gap:8px">' +
       _ppDoneButton(p) +
       '<button class="btn btn-s" style="margin:0" ' +
@@ -19965,6 +20384,10 @@ function _ppApplyDemogOCR(dataUrl) {
     // hand-ticked on the Add form and sits upstream of every invoicing bug.
     var payer = String(r.payer || '').trim().toUpperCase();
     if (payer === 'OOP')      { p.oop = true; p.privatePay = false; got.push('OOP'); }
+    // v5.81: BCMA is RIGHT here and is deliberately left alone. Meditech 'OOC'
+    // is out-of-COUNTRY — the insured-tourist case Kathryn named as the BCMA
+    // exception. The MSP default applies to ordinary self-pay patients ticked
+    // by hand on the Add form, not to a payer line that says out-of-country.
     else if (payer === 'OOC') { p.privatePay = true; p.oop = false;
                                 if (!p.rateMode) p.rateMode = 'BCMA'; got.push('private pay'); }
 
@@ -27211,5 +27634,5 @@ function dbgCopyLast() {
 <div id="sync-guard">
   <div class="sync-guard-banner"><span class="sg-spin"></span>Refreshing latest patient data&#8230;</div>
 </div>
-<script>var BUILD_HASH = "e44a12f3fba7";</script></body>
+<script>var BUILD_HASH = "3f1313c8ea27";</script></body>
 </html>
