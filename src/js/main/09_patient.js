@@ -1,6 +1,23 @@
 // 09_patient.js — Add patient (Step 1), sticker/Meditech
 //                 chart photo OCR, ward/room selectors
 // ═══════════════════════════════════════════════════════
+// v5.79 (2026-12-18, Kathryn): PRIVATE-PAY EMAIL — THE FIELD EXISTS, AND IT
+//   IS READ BACK TO THE PATIENT.
+//   Two things were wrong. (1) apSubmit has hard-blocked a private-pay add
+//   without a valid #f-home-email since v5.33, but that input was never in
+//   the Add Patient card — so "Private pay patient" could not be submitted
+//   AT ALL ("Required: patient email" with nowhere to type one), and Quebec,
+//   which auto-ticks private pay, hit the same dead end. The only way onto
+//   the list was to add the patient as MSP and edit them afterwards, where
+//   06d_patient_edit.js does build the field. (2) A typed address was taken
+//   as fact. The invoice sent to it carries PHI, so it is now READ BACK and
+//   the patient has to agree: apEmailConfirmOpen stamps homeEmailConfirmedAt
+//   ('ALIAS DD/MM/YYYY'), and nothing but that stamp satisfies the gate.
+//   A patient who cannot confirm (intubated, non-verbal, has no address,
+//   declined) is still allowed through apEmailUnableOpen — with the reason in
+//   homeEmailNote and a Meditech Contact photo — because blocking the add is
+//   what makes a doctor invent 'noemail@gmail.com' to get past the screen.
+//   Needs Config.gs v2.56 (the two new Patients columns).
 // v5.73 (2026-12-07, Kathryn): OCR RETRIES MATCH THE KIND OF FAILURE.
 //   07/12 12:55 a Meditech label scan spent ~45 s on "retrying" — all 5
 //   attempts reached Claude but got a reply that was not usable JSON; a
@@ -348,6 +365,10 @@ async function _mergeAndReadmit() {
     p.homeAddress  = gv('f-home-address') || p.homeAddress || '';
     // v5.33: patient email captured at intake (mandatory on this form).
     p.homeEmail  = gv('f-home-email') || p.homeEmail || '';
+    // v5.79: never downgrade a confirmation already on file — a readmission
+    // that reuses the same address keeps the original read-back.
+    if (_ppEmailConfirmedAt) p.homeEmailConfirmedAt = _ppEmailConfirmedAt;
+    if (_ppEmailNote)        p.homeEmailNote        = _ppEmailNote;
   }
 
   stampChangedGroups(p, _hotSnap);   // v4.73: readmit = discharge/location/handover taps
@@ -1380,14 +1401,18 @@ function apTogglePrivate() {
     if (oop && oop.checked) { oop.checked = false; if (typeof apToggleOOP === 'function') apToggleOOP(); }
     apPrivateRate((document.getElementById('f-private-rate') || {}).value || 'BCMA');
     ppDocRender('f', null);
+    apEmailCheck();                 // v5.79: draw the confirm row
   } else {
     var rm = document.getElementById('f-private-rate'); if (rm) rm.value = 'BCMA';
     apPrivateRate('BCMA');
     // v5.33: collapse → clear, so a hidden block never submits stale data.
-    var em = document.getElementById('f-home-email'); if (em) { em.value = ''; em.style.cssText = 'font-size:16px'; }
+    var em = document.getElementById('f-home-email'); if (em) { em.value = ''; em.style.cssText = 'font-size:16px;margin-bottom:4px'; }
     var pc = document.getElementById('f-private'); if (pc) pc.removeAttribute('data-qc');
     _ppDocPending.f = [];
     ppDocRender('f', null);
+    _ppEmailReset();                // v5.79: no stale confirmation
+    var _emr = document.getElementById('f-email-confirm-row');
+    if (_emr) _emr.innerHTML = '';
   }
 }
 // v5.33: is this private-pay entry a Quebec resident? True when Quebec was
@@ -1404,6 +1429,177 @@ function apPrivateRate(mode) {
   var m = document.getElementById('f-private-rate-msp');
   if (b) b.className = 'ap-list-pill' + (mode === 'BCMA' ? ' on' : '');
   if (m) m.className = 'ap-list-pill' + (mode === 'MSP' ? ' on' : '');
+}
+
+// ── v5.79: private-pay email — capture, then read it back ─────────
+// The patient invoice carries PHI, so an address that was merely typed is
+// not the same fact as one the patient agreed to. These three bits of state
+// are the intake answer; apSubmit copies them onto the patient row and
+// apTogglePrivate clears them, so a collapsed block never submits a stale
+// confirmation.
+var PP_EMAIL_MANDATORY_MSG = 'Email is mandatory to deliver the invoice and ' +
+    'MUST be confirmed with the patient as PHI will be included';
+var _ppEmailConfirmedAt  = '';   // 'ALIAS DD/MM/YYYY' once read back
+var _ppEmailConfirmedFor = '';   // the exact address that was confirmed
+var _ppEmailNote         = '';   // why there is no confirmed address
+
+function _ppEmailReset() {
+  _ppEmailConfirmedAt = ''; _ppEmailConfirmedFor = ''; _ppEmailNote = '';
+}
+
+// Live check on every keystroke. Mirrors ptInvValidEmail_ (PatientInvoice.gs)
+// via _ppValidEmail so the app refuses exactly what the sender would refuse —
+// otherwise the doctor is told it is fine and the invoice silently never goes.
+function apEmailCheck() {
+  var el = document.getElementById('f-home-email');
+  if (!el) return;
+  var v  = String(el.value || '').trim();
+  // Editing the address retracts a confirmation given for a different one.
+  if (_ppEmailConfirmedFor && v !== _ppEmailConfirmedFor) {
+    _ppEmailConfirmedAt = ''; _ppEmailConfirmedFor = '';
+  }
+  var ok  = _ppValidEmail(v);
+  var msg = document.getElementById('f-home-email-msg');
+  if (msg) {
+    msg.textContent = (!v || ok) ? PP_EMAIL_MANDATORY_MSG
+      : 'Not a usable address \u2014 this one would be refused when the invoice is sent. ' + PP_EMAIL_MANDATORY_MSG;
+    msg.style.color = ok ? 'var(--green-t)' : 'var(--red-t)';
+  }
+  if (ok) el.style.cssText = 'font-size:16px;margin-bottom:4px';
+  _ppEmailRender();
+}
+
+// The confirm row under the input: one of three states.
+function _ppEmailRender() {
+  var host = document.getElementById('f-email-confirm-row');
+  if (!host) return;
+  var v  = gv('f-home-email');
+  var ok = _ppValidEmail(v);
+  if (_ppEmailConfirmedAt && ok) {
+    host.innerHTML =
+      '<div style="font-size:12px;font-weight:700;color:var(--green-t);line-height:1.4">' +
+        '\u2713 Email confirmed with the patient (' + esc(_ppEmailConfirmedAt) + ')</div>';
+    return;
+  }
+  if (_ppEmailNote) {
+    host.innerHTML =
+      '<div style="font-size:12px;font-weight:700;color:var(--amber-t);line-height:1.4">' +
+        '\u26a0 No confirmed email \u2014 ' + esc(_ppEmailNote) + '</div>' +
+      '<div style="margin-top:3px;font-size:10px;color:var(--text3);line-height:1.5">' +
+        'Recorded for the billing clerk, who will chase it another way.</div>' +
+      '<button type="button" class="btn btn-s" style="margin:6px 0 0" ' +
+        'onclick="_ppEmailReset();apEmailCheck()">Clear \u2014 the patient can confirm after all</button>';
+    return;
+  }
+  host.innerHTML =
+    '<button type="button" class="btn btn-p" id="f-email-confirm" style="margin:0"' +
+      (ok ? '' : ' disabled') + ' onclick="apEmailConfirmOpen()">Confirm email with patient</button>' +
+    '<button type="button" class="btn btn-s" style="margin:6px 0 0" ' +
+      'onclick="apEmailUnableOpen()">Patient unable to confirm\u2026</button>';
+}
+
+// Read-back screen. Big type on purpose: it is held up to the patient.
+function apEmailConfirmOpen() {
+  var v = gv('f-home-email');
+  if (!_ppValidEmail(v)) { showToast('Type a usable email address first.'); return; }
+  var t = document.getElementById('pp-email-title');
+  if (t) t.textContent = 'Email confirmation';
+  document.getElementById('pp-email-body').innerHTML =
+    '<div style="background:var(--surface);border:3px solid var(--green-t);border-radius:14px;' +
+         'padding:26px 16px;margin:0 0 12px;text-align:center">' +
+      '<div style="font-size:26px;font-weight:800;letter-spacing:-.8px;margin:0 0 16px;' +
+           'word-break:break-all;line-height:1.2">' + esc(v) + '</div>' +
+      '<div style="font-size:16px;font-weight:600;line-height:1.4">' +
+        'Confirm this is your email to receive your invoice?</div>' +
+    '</div>' +
+    '<button class="btn btn-p" style="margin:0" onclick="apEmailConfirmYes()">\u2713 Confirmed</button>' +
+    '<button class="btn btn-s" onclick="apEmailConfirmNo()">Not correct \u2014 re-enter</button>';
+  _ppEmailSheet = 'confirm';
+  showModal('pp-email-modal');
+}
+
+function apEmailConfirmYes() {
+  var v = gv('f-home-email');
+  if (!_ppValidEmail(v)) { hideModal('pp-email-modal'); return; }
+  var alias = (typeof getPerformingAlias === 'function' && getPerformingAlias())
+              || (st.doc ? st.doc.alias : '');
+  _ppEmailConfirmedAt  = String(alias || '') + ' ' + fmtD(new Date());
+  _ppEmailConfirmedFor = v;
+  _ppEmailNote         = '';
+  _ppEmailSheet        = '';
+  hideModal('pp-email-modal');
+  apEmailCheck();
+}
+
+function apEmailConfirmNo() {
+  _ppEmailSheet = '';
+  hideModal('pp-email-modal');
+  _ppEmailConfirmedAt = ''; _ppEmailConfirmedFor = '';
+  var el = document.getElementById('f-home-email');
+  if (el) { el.value = ''; try { el.focus(); } catch (e) {} }
+  apEmailCheck();
+}
+
+// "Patient unable to confirm" — a reason and a Meditech Contact photo stand
+// in for the address. Allowed deliberately: a sedated patient cannot give
+// one, and refusing the add is what produces a fake address on the row.
+var PP_EMAIL_WHY = ['Intubated / sedated', 'Non-verbal or confused',
+                    'Has no email address', 'Declined to give one'];
+var _ppEmailWhyPick = '';
+var _ppEmailSheet   = '';   // 'confirm' | 'unable' — which body is rendered
+// Photos already pending when the sheet opened. Continue requires a NEW one,
+// so an insurance card photographed earlier cannot stand in for the Contact
+// tab the clerk actually needs.
+var _ppEmailDocBase = 0;
+
+function apEmailUnableOpen() {
+  _ppEmailWhyPick = '';
+  _ppEmailSheet   = 'unable';
+  _ppEmailDocBase = (_ppDocPending.f || []).length;
+  var t = document.getElementById('pp-email-title');
+  if (t) t.textContent = 'Patient unable to confirm';
+  _ppEmailUnableRender();
+  showModal('pp-email-modal');
+}
+
+function _ppEmailUnableRender() {
+  var shots = Math.max(0, (_ppDocPending.f || []).length - _ppEmailDocBase);
+  var h = '<div style="font-size:10px;font-weight:700;color:var(--text3);text-transform:uppercase;' +
+               'letter-spacing:.5px;margin:0 0 6px">Reason</div>';
+  PP_EMAIL_WHY.forEach(function(w, i) {
+    h += '<button type="button" class="ap-list-pill' + (_ppEmailWhyPick === w ? ' on' : '') + '" ' +
+         'style="width:100%;text-align:left;margin-bottom:5px;padding:11px" ' +
+         'onclick="apEmailWhy(' + i + ')">' + esc(w) + '</button>';
+  });
+  h += '<div style="background:var(--surface2);border:1px solid var(--amber-t);border-radius:var(--r);' +
+            'padding:12px 13px;margin:12px 0">' +
+         '<div style="font-size:11px;font-weight:800;letter-spacing:.4px;color:var(--amber-t)">' +
+           'REQUIRED \u2014 MEDITECH CONTACT INFO</div>' +
+         '<div style="margin-top:4px;font-size:11px;color:var(--text2);line-height:1.45">' +
+           'Meditech has no email field, so photograph the Contact tab \u2014 the clerk needs a ' +
+           'phone number or next of kin to reach this patient.</div>' +
+         '<button type="button" class="btn btn-s" style="margin:8px 0 0;width:100%" ' +
+           'onclick="ppDocPick(\'f\')">\ud83d\udcf7 Photograph Meditech Contact tab</button>' +
+         (shots ? '<div style="margin-top:6px;font-size:12px;font-weight:700;color:var(--green-t)">\u2713 ' +
+                  shots + ' photo' + (shots === 1 ? '' : 's') + ' attached</div>' : '') +
+       '</div>' +
+       '<button class="btn btn-p" style="margin:0"' + ((_ppEmailWhyPick && shots) ? '' : ' disabled') +
+         ' onclick="apEmailUnableDone()">Continue</button>' +
+       '<button class="btn btn-s" onclick="_ppEmailSheet=\'\';hideModal(\'pp-email-modal\')">' +
+         'Back \u2014 I\u2019ll ask the patient</button>';
+  document.getElementById('pp-email-body').innerHTML = h;
+}
+
+function apEmailWhy(i) { _ppEmailWhyPick = PP_EMAIL_WHY[i] || ''; _ppEmailUnableRender(); }
+
+function apEmailUnableDone() {
+  if (!_ppEmailWhyPick || (_ppDocPending.f || []).length <= _ppEmailDocBase) return;
+  _ppEmailSheet = '';
+  _ppEmailNote         = _ppEmailWhyPick;
+  _ppEmailConfirmedAt  = '';
+  _ppEmailConfirmedFor = '';
+  hideModal('pp-email-modal');
+  apEmailCheck();
 }
 
 function peSexPill(val) {
@@ -1631,8 +1827,15 @@ async function apSubmit(addToList, _skipDupCheck) {
   // email is MANDATORY at intake. Leaving it to discharge wasn't working.
   // Insurance photos stay optional. Same validity rule as the discharge gate
   // (_ppValidEmail) so the two can never disagree.
+  // v5.79: and it has to have been READ BACK — PHI goes to this address.
+  // The "unable to confirm" path (reason + Meditech Contact photo) stands in
+  // for both; it is allowed on purpose, because refusing the add is what makes
+  // a doctor type 'noemail@gmail.com' to get past this screen.
   var _priv = !!((document.getElementById('f-private') || {}).checked);
-  if (_priv && !_ppValidEmail(gv('f-home-email'))) addMissing.push('patient email');
+  if (_priv && !_ppEmailNote) {
+    if (!_ppValidEmail(gv('f-home-email')))      addMissing.push('patient email');
+    else if (!_ppEmailConfirmedAt)              addMissing.push('email confirmation');
+  }
 
   if (addMissing.length) {
     if (addMissing.indexOf('patient email') !== -1) {
@@ -1694,6 +1897,7 @@ async function apSubmit(addToList, _skipDupCheck) {
     if (addMissing.indexOf('home health number') !== -1) msgs.push('home health number');
     if (addMissing.indexOf('home address')        !== -1) msgs.push('home address');
     if (addMissing.indexOf('patient email')       !== -1) msgs.push('patient email (private pay — ask the patient)');
+    if (addMissing.indexOf('email confirmation')  !== -1) msgs.push('read the email back to the patient — tap "Confirm email with patient"');
     showToast('Required: ' + msgs.join(', '));
     return;
   }
@@ -1826,6 +2030,8 @@ async function apSubmit(addToList, _skipDupCheck) {
     p.privatePay = true;
     p.rateMode   = gv('f-private-rate') || 'BCMA';
     p.homeEmail  = gv('f-home-email');   // v5.33: mandatory at intake
+    p.homeEmailConfirmedAt = _ppEmailConfirmedAt;   // v5.79 (Config v2.56)
+    p.homeEmailNote        = _ppEmailNote;
     if (_apPrivateIsQc(null)) p.homeProvince = 'QC';   // v5.33: Quebec via the OOP list
   }
 
@@ -3830,6 +4036,9 @@ function ppDocFileChosen(prefix, input) {
       _ppDocShrink(url, function(small) {
         (_ppDocPending[prefix] = _ppDocPending[prefix] || []).push(small);
         ppDocRender(prefix, (p && p.id) ? p : null);
+        // v5.79: the "patient unable to confirm" sheet counts these photos to
+        // enable Continue, so redraw it while it is the open sheet.
+        if (prefix === 'f' && _ppEmailSheet === 'unable') _ppEmailUnableRender();
         next(i + 1);
       });
     }, function() {

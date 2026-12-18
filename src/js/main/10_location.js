@@ -1,5 +1,17 @@
 // 10_location.js — Location change screen + discharge modal
 //
+// v5.79 (2026-12-18, Kathryn): _ppValidEmail REFUSES THE KNOWN-FAKE FORMS.
+//   The app accepted 'noemail@gmail.com' and 'unkown@unkown.com' as valid —
+//   they are well-formed — so the discharge gate passed, the OOP tab showed a
+//   patient as contactable, and PatientInvoice.gs then refused the identical
+//   string at send time (ptInvValidEmail_). The invoice silently never went.
+//   The list below is PT_INV_FAKE_EMAIL_RE copied verbatim, so the app now
+//   refuses exactly what the sender refuses.
+//   NOTE the warning under the old pattern still stands, and is answered
+//   rather than ignored: this does NOT make the pattern stricter about real
+//   addresses (which would push a doctor to invent one), it rejects only
+//   strings that announce themselves as placeholders — and the v5.79 "patient
+//   unable to confirm" path gives the honest way out that was missing.
 // v5.77 (2026-12-14, Kathryn): OUT-OF-PROVINCE ADDRESS REQUIRED. Reciprocal
 //   out-of-province (not Quebec) now also needs the home mailing address
 //   before discharge — MSP often asks for it and billing needs it to enter
@@ -840,13 +852,20 @@ function _ppBlankish(v) {
   return !t || PP_PLACEHOLDER_RE.test(t);
 }
 
-// Deliberately permissive: something@something.tld with no spaces. A stricter
-// pattern rejects real addresses and a doctor mid-discharge will not argue
-// with it — they will type a fake one to get past the gate, which is worse
-// than a slightly malformed real one.
+// Deliberately permissive about SHAPE: something@something.tld with no
+// spaces. A stricter pattern rejects real addresses and a doctor mid-discharge
+// will not argue with it — they will type a fake one to get past the gate,
+// which is worse than a slightly malformed real one.
+// v5.79: but a string that announces itself as a placeholder is not a real
+// address at all, and accepting it is worse than refusing it — the gate passes
+// and PatientInvoice.gs then refuses the same string at send time, so the
+// invoice never goes and nothing says why. Verbatim copy of
+// PT_INV_FAKE_EMAIL_RE (PatientInvoice.gs) — keep the two identical.
+var PP_FAKE_EMAIL_RE = /^(no ?e?mail|none|na|n\/a|unknown|unkown|unk|test|nil|noreply|no-reply|x+)@|@(example|test|none|unknown|unkown)\./i;
 function _ppValidEmail(v) {
   var t = String(v == null ? '' : v).trim();
   if (!t || PP_PLACEHOLDER_RE.test(t)) return false;
+  if (PP_FAKE_EMAIL_RE.test(t)) return false;
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(t);
 }
 
