@@ -1003,6 +1003,10 @@ var BUILD_ID    = 'v4.51-2026-06-28-dedup-export';
 //   already been sent, so MSP kept the 33008 while the nightly sync found no
 //   row — 450 claims in the CSV, 449 in BigQuery. No cache-format change,
 //   BUILD_ID not bumped.
+// ─── v5.80 (2026-12-18, Kathryn): the v5.79 validator made the two rows with
+//   junk emails un-editable, because 06d pre-fills the junk and every edit was
+//   then refused. An unchanged pre-existing address now counts as blank there;
+//   a typed change to an invalid one is still refused.
 // ─── v5.79 (2026-12-18, Kathryn): PRIVATE-PAY EMAIL CAPTURE + READ-BACK ───
 //   #f-home-email was missing from the Add Patient card while apSubmit has
 //   hard-blocked a private-pay add without it since v5.33 — so "Private pay
@@ -1014,7 +1018,7 @@ var BUILD_ID    = 'v4.51-2026-06-28-dedup-export';
 //   photo path into homeEmailNote. _ppValidEmail now also refuses the
 //   known-fake forms the backend already refuses. Needs Config.gs v2.56.
 //   No cache-format change, BUILD_ID not bumped.
-var APP_VERSION = 'v5.79';
+var APP_VERSION = 'v5.80';
 var APP_BUILT   = '2026-12-18';
 
 // ─── v5.55: DEVICE USAGE ────────────────────────────────────────────

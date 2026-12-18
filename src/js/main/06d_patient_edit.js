@@ -1,6 +1,14 @@
 // 06d_patient_edit.js — Edit patient demographics/location
 // Double-tap patient name opens an edit sheet
 // ═══════════════════════════════════════════════════════
+// v5.80 (2026-12-18, Kathryn): PRE-EXISTING JUNK EMAIL NO LONGER BLOCKS AN
+//   EDIT. v5.79 taught _ppValidEmail to refuse the known-fake forms; because
+//   this form pre-fills homeEmail, the two rows carrying 'noemail@gmail.com'
+//   and 'unkown@unkown.com' became un-editable — ward, bed and summary edits
+//   all refused — which is precisely what the v5.33 blank allowance was
+//   written to prevent. An address that is unchanged from the one already on
+//   file is now treated like a blank; a typed CHANGE to an invalid address is
+//   still refused. Found independently by two reviews of v5.79.
 
 // Edit opened via pencil icon on claim screen banner
 
@@ -267,7 +275,20 @@ function savePatientEdit(pid) {
   var _pePrivWas = (p.privatePay === true || String(p.privatePay).toLowerCase() === 'true');
   var _peEmailEl = document.getElementById('pe-home-email');
   var _peEmail   = String((_peEmailEl || {}).value || '').trim();
-  if (_pePrivNow && ((_peEmail && !_ppValidEmail(_peEmail)) || (!_peEmail && !_pePrivWas))) {
+  // v5.80: v5.79 taught _ppValidEmail to refuse the known-fake forms, which
+  // turned the two rows carrying 'noemail@gmail.com' / 'unkown@unkown.com'
+  // into un-editable ones: this form PRE-FILLS the junk, so _peEmail is
+  // non-empty, fails validation, and every ward / bed / summary edit is
+  // refused — the exact hostage-taking the blank allowance above exists to
+  // prevent. Pre-existing junk is not a NEW mistake, so it is treated like
+  // the blank: the save goes through and the discharge gate plus
+  // _invUsableAddr_ still refuse it, which is where it actually matters.
+  // Changing it to a different invalid address IS still refused, so this
+  // cannot be used to type a fresh fake one.
+  var _peEmailWas = String(p.homeEmail || '').trim();
+  var _peEmailPreexisting = !!(_pePrivWas && _peEmail && _peEmail === _peEmailWas);
+  if (_pePrivNow && !_peEmailPreexisting &&
+      ((_peEmail && !_ppValidEmail(_peEmail)) || (!_peEmail && !_pePrivWas))) {
     if (_peEmailEl) { _peEmailEl.style.cssText = 'font-size:16px;border:1.5px solid var(--amber-t);background:var(--amber-bg)'; _peEmailEl.focus(); }
     showToast(_peEmail ? 'Patient email "' + _peEmail + '" is not a valid address.'
                        : 'Required: patient email (private pay \u2014 ask the patient)', 'error');
