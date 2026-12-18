@@ -355,6 +355,26 @@ var FEES = [
   // 2026-07-17); private BCMA invoices are priced per component in Invoice.gs.
   { code:'ECHODOP', desc:'Echo with Doppler (33091 + 08679) — OOP / Private only',       amount:'$90.00',  cat:'Diagnostics', clr:'chip-teal'  },
   { code:'STRECHO', desc:'Stress Echo (08662 + 08679) — OOP / Private only',             amount:'$122.57', cat:'Diagnostics', clr:'chip-teal'  },
+  // v5.81 (2026-12-18): TEE bundles RESTORED. They shipped in v4.80 and were
+  // deleted on 2026-08-13 by commit a6517e5, whose own header says "version
+  // bump only in this file. New fee code 00081" — the TEE rows were silent
+  // collateral from a stale base, not a decision. TEE has therefore been
+  // unbillable in this app for four months. Values are Kathryn's own
+  // 2026-07-17 figures, unchanged; the backend never stopped supporting them
+  // (Config.gs VALID_FEE_CODES whitelists 08638/33057; Invoice.gs prices them
+  // at BCMA $325/$525 and MSP $43.52/$169.20).
+  //
+  // NOTE ON THE CODES (MSC Payment Schedule, May 31 2026, Cardiology 12-9/10):
+  //   33057 = Trans-esophageal echocardiography — PROCEDURE fee, $169.20.
+  //           S-prefixed, anaes. level 3, so wholly professional: no split.
+  //   08638 = Echocardiography (real time), $104.16 global / $43.52 prof.
+  //   08679 = Doppler echocardiography, $47.78 global / $18.50 prof.
+  // 33057 is the TEE itself — it is NOT contrast echo. Contrast echo is
+  // 33094 ($130.33), a TECHNICAL fee per vial, deliberately NOT added
+  // (Kathryn 2026-12-18): at KGH the hospital owns the contrast and the
+  // machine, so a physician claim for it would be refused or clawed back.
+  { code:'TEECARD', desc:'TEE by Cardiology (08679 + 08638 + 33057) — OOP / Private only', amount:'$231.22', cat:'Diagnostics', clr:'chip-teal'  },
+  { code:'TEEINT',  desc:'TEE interp only, anaesthesia (08679 + 08638) — OOP / Private only', amount:'$62.02',  cat:'Diagnostics', clr:'chip-teal'  },
 
   // ── Discharge / planning ────────────────────────────────────────
   { code:'78717',  desc:'Specialist discharge care plan for complex patients (extra)',    amount:'$82.19',  cat:'Discharge', clr:'chip-green' },
@@ -396,7 +416,20 @@ var ECHO_BUNDLES = {
                       { code: '08679', msp: 18.50  } ] },
   STRECHO: { label: 'Stress Echo',
              parts: [ { code: '08662', msp: 104.07 },
-                      { code: '08679', msp: 18.50  } ] }
+                      { code: '08679', msp: 18.50  } ] },
+  // v5.81: restored exactly as v4.80 had them. The per-component MSP split
+  // holds 08679 = $18.50 (as in the two bundles above), leaving 08638 =
+  // $43.52 and 33057 = $169.20 so the parts sum to the cluster total to the
+  // cent: 18.50 + 43.52 + 169.20 = $231.22, and 18.50 + 43.52 = $62.02.
+  // BCMA (Invoice.gs, April 2026 catalogue): 148 + 325 + 525 = $998, and
+  // 148 + 325 = $473.
+  TEECARD: { label: 'TEE by Cardiology',
+             parts: [ { code: '08679', msp: 18.50  },
+                      { code: '08638', msp: 43.52  },
+                      { code: '33057', msp: 169.20 } ] },
+  TEEINT:  { label: 'TEE interp only',
+             parts: [ { code: '08679', msp: 18.50  },
+                      { code: '08638', msp: 43.52  } ] }
 };
 
 // ── Derive FEE_RATES from the FEES catalogue ───────────────────────────

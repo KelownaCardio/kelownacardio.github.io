@@ -353,7 +353,7 @@ async function _mergeAndReadmit() {
     p.privatePay = false; p.rateMode = '';
   } else if (!!((document.getElementById('f-private') || {}).checked)) {
     p.privatePay = true;
-    p.rateMode   = gv('f-private-rate') || p.rateMode || 'BCMA';
+    p.rateMode   = gv('f-private-rate') || p.rateMode || 'MSP';   // v5.81: MSP default
     // v5.33: homeAddress is KEPT — a private-pay invoice is mailed there and
     // the discharge gate requires it. It used to be blanked here and in the
     // Edit Patient modal, silently undoing an address captured earlier.
@@ -1365,16 +1365,22 @@ function apToggleOOP() {
       var el = document.getElementById(id); if (el) { el.value = ''; el.style.cssText = ''; }
     });
     var qc = document.getElementById('f-qc-warn'); if (qc) qc.style.display = 'none';
+    _ppDocPending.f = [];          // v5.81: collapse → drop un-uploaded shots
+    ppDocRender('f', null);        // clears whichever host was showing
   } else {
     var _priv = document.getElementById('f-private');
     if (_priv && _priv.checked) { _priv.checked = false; if (typeof apTogglePrivate === 'function') apTogglePrivate(); }
     apProvinceChange();
+    ppDocRender('f', null);        // v5.81: draw the OOP card-capture block
   }
 }
 function apProvinceChange() {
   var v = (document.getElementById('f-home-province') || {}).value || '';
   var qc = document.getElementById('f-qc-warn');
   if (qc) qc.style.display = (v === 'QC') ? 'block' : 'none';
+  // v5.81: the OOP capture block is non-Quebec only — redraw so picking QC
+  // retires it before the private-pay switch below takes over.
+  if (typeof ppDocRender === 'function') ppDocRender('f', null);
   // v5.33 (Kathryn 2026-09-24): Quebec is outside the reciprocal agreement,
   // so it is billed exactly like private pay at MSP rates. Picking Quebec
   // moves the patient straight onto the Private Pay block (MSP selected),
@@ -1399,12 +1405,12 @@ function apTogglePrivate() {
     // Private pay and Out-of-Province are mutually exclusive categories.
     var oop = document.getElementById('f-oop');
     if (oop && oop.checked) { oop.checked = false; if (typeof apToggleOOP === 'function') apToggleOOP(); }
-    apPrivateRate((document.getElementById('f-private-rate') || {}).value || 'BCMA');
+    apPrivateRate((document.getElementById('f-private-rate') || {}).value || 'MSP');
     ppDocRender('f', null);
     apEmailCheck();                 // v5.79: draw the confirm row
   } else {
-    var rm = document.getElementById('f-private-rate'); if (rm) rm.value = 'BCMA';
-    apPrivateRate('BCMA');
+    var rm = document.getElementById('f-private-rate'); if (rm) rm.value = 'MSP';
+    apPrivateRate('MSP');
     // v5.33: collapse → clear, so a hidden block never submits stale data.
     var em = document.getElementById('f-home-email'); if (em) { em.value = ''; em.style.cssText = 'font-size:16px;margin-bottom:4px'; }
     var pc = document.getElementById('f-private'); if (pc) pc.removeAttribute('data-qc');
@@ -1422,8 +1428,14 @@ function _apPrivateIsQc(p) {
   if (pc && pc.getAttribute('data-qc') === '1') return true;
   return !!(p && /^(qc|pq|quebec)/i.test(String(p.homeProvince || '').trim()));
 }
+// v5.81 (Kathryn 2026-12-18): MSP IS THE DEFAULT RATE BASIS FOR PRIVATE PAY.
+// BCMA applies only to corporate coverage or an insured tourist, and the
+// physician picks one or the other at intake. Until v5.80 this defaulted to
+// BCMA, which silently priced an ordinary self-pay patient at roughly twice
+// the MSP rate (33091 BCMA $691 vs MSP prof $71.50). Anything unrecognised
+// now falls to MSP — the cheaper, correct-by-default basis.
 function apPrivateRate(mode) {
-  mode = (mode === 'MSP') ? 'MSP' : 'BCMA';
+  mode = (mode === 'BCMA') ? 'BCMA' : 'MSP';
   var hid = document.getElementById('f-private-rate'); if (hid) hid.value = mode;
   var b = document.getElementById('f-private-rate-bcma');
   var m = document.getElementById('f-private-rate-msp');
@@ -1579,7 +1591,7 @@ function _ppEmailUnableRender() {
            'Meditech has no email field, so photograph the Contact tab \u2014 the clerk needs a ' +
            'phone number or next of kin to reach this patient.</div>' +
          '<button type="button" class="btn btn-s" style="margin:8px 0 0;width:100%" ' +
-           'onclick="ppDocPick(\'f\')">\ud83d\udcf7 Photograph Meditech Contact tab</button>' +
+           'onclick="ppDocPick(\'f\',\'Meditech Contact tab\')">\ud83d\udcf7 Photograph Meditech Contact tab</button>' +
          (shots ? '<div style="margin-top:6px;font-size:12px;font-weight:700;color:var(--green-t)">\u2713 ' +
                   shots + ' photo' + (shots === 1 ? '' : 's') + ' attached</div>' : '') +
        '</div>' +
@@ -2025,10 +2037,12 @@ async function apSubmit(addToList, _skipDupCheck) {
     p.homeHCN      = gv('f-home-hcn');
     p.homeAddress  = gv('f-home-address');
   }
-  // Private Pay billing (mutually exclusive with OOP). rateMode default BCMA.
+  // Private Pay billing (mutually exclusive with OOP). v5.81: rateMode default
+  // MSP — the pill is pre-selected MSP and the hidden input always carries a
+  // value, so this fallback only fires if the block is missing entirely.
   if ((document.getElementById('f-private') || {}).checked) {
     p.privatePay = true;
-    p.rateMode   = gv('f-private-rate') || 'BCMA';
+    p.rateMode   = gv('f-private-rate') || 'MSP';
     p.homeEmail  = gv('f-home-email');   // v5.33: mandatory at intake
     p.homeEmailConfirmedAt = _ppEmailConfirmedAt;   // v5.79 (Config v2.56)
     p.homeEmailNote        = _ppEmailNote;
@@ -2539,6 +2553,10 @@ function clearAddForm() {
   if (typeof apToggleOOP === 'function') apToggleOOP();
   var privCb = document.getElementById('f-private'); if (privCb) privCb.checked = false;
   if (typeof apTogglePrivate === 'function') apTogglePrivate();
+  // v5.81: which capture rows were expanded, and how many policy pages were
+  // offered, belong to the patient just finished — not the next one.
+  Object.keys(_ppDocOpen).forEach(function(k) { if (k.indexOf('f|') === 0) delete _ppDocOpen[k]; });
+  delete _ppDocPolPages.f;
   // v4.19: reset billing location pills to Inpatient default.
   apBillingLocPill('I');
   // v5.29: reset Pacemaker Discharge's submit-button emphasis for the next
@@ -3962,8 +3980,37 @@ function buildOCRCorrections(savedPatient) {
 // a card legible at ~150–400 KB — the same size class ocrSticker already
 // sends through the relay every day.
 var PPDOC_MAX = 1400;   // long side; a card stays legible, ~150–400 KB
-var _ppDocPending = { f: [], pe: [] };   // data URLs not yet uploaded, per form
-var _ppDocRetry   = {};                  // pid → data URLs whose upload failed
+// v5.81: pending photos are now {url, label} rather than bare data URLs, so
+// the clerk's folder says WHAT each image is. _ppDocRetry holds the same
+// shape; both are in-memory only, so there is nothing to migrate.
+var _ppDocPending = { f: [], pe: [] };   // {url,label} not yet uploaded, per form
+var _ppDocRetry   = {};                  // pid → {url,label} whose upload failed
+
+// ── v5.81: WHAT WE ASK FOR, AS SEPARATE NAMED SHOTS ──────────────────
+// Until v5.80 this was one "Photo insurance documents or cards" button and
+// an undifferentiated pile of JPEGs. A pile does not tell the clerk whether
+// the back of the card was ever taken, and the back is where the policy and
+// group numbers live — so a missing back was invisible until the invoice
+// was already being built.
+//
+// Kathryn 2026-12-18: the SAME pathway applies to out-of-province patients
+// (non-Quebec), whose home health care card carries the province and health
+// number the discharge gate already refuses to let them leave without.
+// Quebec needs no separate arm — apProvinceChange has routed Quebec onto the
+// Private Pay block at MSP rates since v5.33, so it arrives here already.
+//
+// All three kinds are offered to both coverage types on purpose: an OOP
+// patient may also carry travel or employer insurance, and an optional row
+// nobody taps costs nothing. ⚠️ Still NO credit-card capture (PCI DSS) — the
+// card stays on file in Wix.
+var PP_DOC_KINDS = [
+  { key:'hc',  icon:'🪪', label:'Home health care card',         parts:['Front','Back'] },
+  { key:'ins', icon:'💳', label:'Private insurance card',        parts:['Front','Back'] },
+  { key:'pol', icon:'📄', label:'Insurance policy / documents',  parts:['Page 1'] }
+];
+var _ppDocOpen      = {};   // prefix+'|'+key → expanded?
+var _ppDocPolPages  = {};   // prefix → how many policy pages are offered
+var _ppDocNextLabel = '';   // label for the shot the file input is about to take
 
 function _ppDocShrink(dataUrl, cb) {
   var img = new Image();
@@ -3982,31 +4029,102 @@ function _ppDocShrink(dataUrl, cb) {
   img.src = dataUrl;
 }
 
-// Render the photo block into <prefix>-ppdoc-host. p = the saved patient
+// Which host does this form draw into? Private pay and OOP are mutually
+// exclusive (each toggle unticks the other), so only one is ever visible —
+// they share _ppDocPending[prefix] and the whole upload path is unchanged.
+// The hidden one is emptied so a stale file input can never be clicked.
+function _ppDocHost(prefix) {
+  if (prefix !== 'f') return document.getElementById(prefix + '-ppdoc-host');
+  var ph = document.getElementById('f-ppdoc-host');
+  var oh = document.getElementById('f-oopdoc-host');
+  var priv = !!((document.getElementById('f-private') || {}).checked);
+  var oop  = !!((document.getElementById('f-oop')     || {}).checked);
+  var qc   = /^QC$/i.test(String((document.getElementById('f-home-province') || {}).value || '').trim());
+  if (priv) { if (oh) oh.innerHTML = ''; return ph; }
+  // Quebec is handled on the Private Pay block; the OOP arm is non-Quebec.
+  if (oop && !qc) { if (ph) ph.innerHTML = ''; return oh; }
+  if (ph) ph.innerHTML = ''; if (oh) oh.innerHTML = '';
+  return null;
+}
+
+// How many shots are banked for one kind — pending now, plus whatever a
+// previous session already uploaded (we only know the TOTAL for those, so a
+// saved count is reported separately rather than guessed per kind).
+function _ppDocCount(prefix, key) {
+  var n = 0;
+  (_ppDocPending[prefix] || []).forEach(function(it) {
+    if (it && it.key === key) n++;
+  });
+  return n;
+}
+
+// Render the capture block into the visible host. p = the saved patient
 // (Edit Patient) or null (Add Patient — nothing saved yet).
 function ppDocRender(prefix, p) {
-  var host = document.getElementById(prefix + '-ppdoc-host');
+  var host = _ppDocHost(prefix);
   if (!host) return;
   var pend  = _ppDocPending[prefix] || [];
   var saved = p ? (parseInt(p.ppDocs, 10) || 0) : 0;
-  var h = '<label style="margin:0 0 6px">Insurance documents / cards <span style="font-weight:400;color:var(--text3)">(optional)</span></label>' +
-    '<input type="file" id="' + prefix + '-ppdoc-file" accept="image/*" multiple style="display:none" ' +
-      'onchange="ppDocFileChosen(\'' + prefix + '\', this)">' +
-    '<button type="button" class="btn btn-s" style="margin:0;width:100%" ' +
-      'onclick="ppDocPick(\'' + prefix + '\')">📷 Photo insurance documents or cards</button>' +
-    '<div style="margin-top:5px;font-size:10px;color:var(--text3);line-height:1.5">' +
-      'Front and back of each insurance card, or the policy page. ' +
-      'Saved to the patient’s invoice folder for the billing clerk. ' +
-      '<b>Do not photograph credit cards.</b></div>';
+  var oopArm = (host.id === 'f-oopdoc-host');
+
+  var h = '<label style="margin:0 0 6px">' +
+            (oopArm ? 'Home health care card / insurance' : 'Insurance documents / cards') +
+            ' <span style="font-weight:400;color:var(--text3)">(optional)</span></label>' +
+    '<input type="file" id="' + prefix + '-ppdoc-file" accept="image/*" capture="environment" multiple ' +
+      'style="display:none" onchange="ppDocFileChosen(\'' + prefix + '\', this)">';
+
+  PP_DOC_KINDS.forEach(function(d) {
+    var parts = (d.key === 'pol')
+      ? _ppDocPolParts(prefix)
+      : d.parts;
+    var got  = _ppDocCount(prefix, d.key);
+    var all  = got >= parts.length;
+    var open = !!_ppDocOpen[prefix + '|' + d.key];
+    h += '<button type="button" class="btn btn-s" style="margin:0 0 5px;width:100%;text-align:left;' +
+           'display:flex;align-items:center;gap:8px' +
+           (all ? ';background:var(--green-bg);border-color:#7ec49a;color:var(--green-t)' : '') + '" ' +
+           'onclick="ppDocToggleKind(\'' + prefix + '\',\'' + d.key + '\')">' +
+           '<span style="font-size:17px">' + d.icon + '</span>' +
+           '<span>' + (all ? '✓ ' : '') + d.label +
+             (got ? ' <span style="font-weight:400">— ' + got + ' of ' + parts.length + ' captured</span>' : '') +
+           '</span></button>';
+    if (!open) return;
+    h += '<div style="padding:0 0 7px 12px">';
+    parts.forEach(function(part, i) {
+      var done = _ppDocHasPart(prefix, d.key, part);
+      h += '<button type="button" class="btn btn-s" style="margin:0 0 4px;width:100%;text-align:left;' +
+             'padding:9px 11px;font-size:11px' +
+             (done ? ';background:var(--green-bg);border-color:#7ec49a;color:var(--green-t)' : '') + '" ' +
+             'onclick="ppDocShoot(\'' + prefix + '\',\'' + d.key + '\',\'' + esc(part) + '\')">' +
+             (done ? '✓ ' + esc(part) + ' captured — retake' : '📷 Capture ' + esc(part)) +
+           '</button>';
+    });
+    if (d.key === 'pol') {
+      h += '<button type="button" class="btn btn-s" style="margin:0;width:100%;text-align:left;' +
+             'padding:9px 11px;font-size:11px;border-style:dotted" ' +
+             'onclick="ppDocAddPage(\'' + prefix + '\')">+ &nbsp;Add another page</button>';
+    }
+    h += '</div>';
+  });
+
+  h += '<div style="margin-top:3px;font-size:10px;color:var(--text3);line-height:1.5">' +
+         (oopArm
+           ? 'The <b>front and back</b> of the home province card — the back carries the version code. '
+           : 'Front and back of each insurance card, or the policy page. ') +
+         'Saved to the patient’s invoice folder for the billing clerk. ' +
+         '<b>Do not photograph credit cards.</b></div>';
+
   if (saved) {
     h += '<div style="margin-top:6px;font-size:12px;font-weight:700;color:var(--green-t)">✓ ' +
          saved + ' photo' + (saved === 1 ? '' : 's') + ' already saved to the invoice folder</div>';
   }
   if (pend.length) {
     h += '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">';
-    pend.forEach(function(u, i) {
+    pend.forEach(function(it, i) {
       h += '<div style="position:relative;width:64px;height:64px;border:.5px solid var(--border2);border-radius:6px;overflow:hidden;background:#fff">' +
-             '<img src="' + u + '" style="width:100%;height:100%;object-fit:cover" alt="">' +
+             '<img src="' + it.url + '" style="width:100%;height:100%;object-fit:cover" alt="">' +
+             '<div style="position:absolute;left:0;right:0;bottom:0;background:rgba(0,0,0,.55);color:#fff;' +
+               'font-size:8px;line-height:1.3;padding:1px 2px;text-align:center">' + esc(it.label || '') + '</div>' +
              '<button type="button" onclick="ppDocRemove(\'' + prefix + '\',' + i + ')" ' +
                'style="position:absolute;top:1px;right:1px;width:20px;height:20px;border:none;border-radius:10px;' +
                'background:rgba(0,0,0,.6);color:#fff;font-size:12px;line-height:20px;padding:0;cursor:pointer">✕</button>' +
@@ -4019,7 +4137,48 @@ function ppDocRender(prefix, p) {
   host.innerHTML = h;
 }
 
-function ppDocPick(prefix) {
+// Policy/documents grows a page at a time; the others are fixed front/back.
+function _ppDocPolParts(prefix) {
+  var n = Math.max(1, parseInt(_ppDocPolPages[prefix], 10) || 1);
+  var out = [];
+  for (var i = 1; i <= n; i++) out.push('Page ' + i);
+  return out;
+}
+function _ppDocHasPart(prefix, key, part) {
+  return (_ppDocPending[prefix] || []).some(function(it) {
+    return it && it.key === key && it.part === part;
+  });
+}
+function ppDocToggleKind(prefix, key) {
+  var k = prefix + '|' + key;
+  _ppDocOpen[k] = !_ppDocOpen[k];
+  ppDocRender(prefix, _ppDocEditPatient(prefix));
+}
+function ppDocAddPage(prefix) {
+  _ppDocPolPages[prefix] = (parseInt(_ppDocPolPages[prefix], 10) || 1) + 1;
+  ppDocRender(prefix, _ppDocEditPatient(prefix));
+}
+function _ppDocEditPatient(prefix) {
+  var p = (prefix === 'pe' && window._ppDocEditPid) ? getP(window._ppDocEditPid) : null;
+  return (p && p.id) ? p : null;
+}
+
+// Open the camera for ONE named shot. The label rides with the image to the
+// backend, which puts it in the Drive filename.
+function ppDocShoot(prefix, key, part) {
+  var d = null;
+  PP_DOC_KINDS.forEach(function(x) { if (x.key === key) d = x; });
+  _ppDocNextLabel = { key: key, part: part, label: (d ? d.label : 'document') + ' — ' + part };
+  var inp = document.getElementById(prefix + '-ppdoc-file');
+  if (inp) { inp.value = ''; inp.click(); }
+}
+
+// Kept for callers that just want the picker with no particular label
+// (09_patient.js:1582 "Photograph Meditech Contact tab" uses this).
+function ppDocPick(prefix, label) {
+  _ppDocNextLabel = label
+    ? { key: 'other', part: '', label: String(label) }
+    : { key: 'other', part: '', label: 'insurance' };
   var inp = document.getElementById(prefix + '-ppdoc-file');
   if (inp) { inp.value = ''; inp.click(); }
 }
@@ -4027,15 +4186,28 @@ function ppDocPick(prefix) {
 function ppDocFileChosen(prefix, input) {
   var files = Array.prototype.slice.call((input && input.files) || []);
   if (!files.length) return;
-  var p = (prefix === 'pe' && window._ppDocEditPid) ? getP(window._ppDocEditPid) : null;
+  var tag = _ppDocNextLabel || { key: 'other', part: '', label: 'insurance' };
+  var p = _ppDocEditPatient(prefix);
+  // A retake replaces the earlier shot of the same part rather than stacking
+  // a second copy the clerk then has to choose between.
+  if (tag.key !== 'other' && tag.part) {
+    _ppDocPending[prefix] = (_ppDocPending[prefix] || []).filter(function(it) {
+      return !(it && it.key === tag.key && it.part === tag.part);
+    });
+  }
   // One at a time: two 3000px decodes side by side is exactly the Android
   // OOM the v5.14 budget exists to prevent.
   (function next(i) {
     if (i >= files.length) return;
     photoFileToDataUrl(files[i], function(url) {
       _ppDocShrink(url, function(small) {
-        (_ppDocPending[prefix] = _ppDocPending[prefix] || []).push(small);
-        ppDocRender(prefix, (p && p.id) ? p : null);
+        (_ppDocPending[prefix] = _ppDocPending[prefix] || []).push({
+          url: small,
+          key: tag.key,
+          part: files.length > 1 ? (tag.part ? tag.part + ' (' + (i + 1) + ')' : '') : tag.part,
+          label: files.length > 1 ? tag.label + ' (' + (i + 1) + ')' : tag.label
+        });
+        ppDocRender(prefix, p);
         // v5.79: the "patient unable to confirm" sheet counts these photos to
         // enable Continue, so redraw it while it is the open sheet.
         if (prefix === 'f' && _ppEmailSheet === 'unable') _ppEmailUnableRender();
@@ -4052,14 +4224,17 @@ function ppDocFileChosen(prefix, input) {
 function ppDocRemove(prefix, i) {
   var arr = _ppDocPending[prefix] || [];
   arr.splice(i, 1);
-  var p = (prefix === 'pe' && window._ppDocEditPid) ? getP(window._ppDocEditPid) : null;
-  ppDocRender(prefix, (p && p.id) ? p : null);
+  ppDocRender(prefix, _ppDocEditPatient(prefix));
 }
 
 // One upload. Resolves with the server result or throws. One retry: on the
 // relay it fails over to /exec (like push()); otherwise after a 3 s pause.
-function _ppDocSend(p, dataUrl) {
-  var b64 = String(dataUrl || '').split(',')[1] || '';
+function _ppDocSend(p, item) {
+  // v5.81: item is {url,label}. Tolerates a bare data URL so anything parked
+  // in _ppDocRetry by an older build in this same tab still uploads.
+  if (typeof item === 'string') item = { url: item, label: 'insurance' };
+  item = item || {};
+  var b64 = String(item.url || '').split(',')[1] || '';
   var body = JSON.stringify({
     action:    'savePpDoc',
     key:       SHARED_KEY,
@@ -4069,6 +4244,7 @@ function _ppDocSend(p, dataUrl) {
     phn:       p.phn   || '',
     image:     b64,
     mediaType: 'image/jpeg',
+    label:     String(item.label || 'insurance'),   // v5.81 → Drive filename
     by:        (st.doc && st.doc.alias) || ''
   });
   function attempt() {
