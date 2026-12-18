@@ -1003,8 +1003,19 @@ var BUILD_ID    = 'v4.51-2026-06-28-dedup-export';
 //   already been sent, so MSP kept the 33008 while the nightly sync found no
 //   row — 450 claims in the CSV, 449 in BigQuery. No cache-format change,
 //   BUILD_ID not bumped.
-var APP_VERSION = 'v5.78';
-var APP_BUILT   = '2026-12-15';
+// ─── v5.79 (2026-12-18, Kathryn): PRIVATE-PAY EMAIL CAPTURE + READ-BACK ───
+//   #f-home-email was missing from the Add Patient card while apSubmit has
+//   hard-blocked a private-pay add without it since v5.33 — so "Private pay
+//   patient" (and Quebec, which auto-ticks it) could not be submitted at all.
+//   The field is restored and the address is now read back to the patient
+//   before it is accepted, because the invoice sent to it carries PHI:
+//   homeEmailConfirmedAt ('ALIAS DD/MM/YYYY') is what satisfies the gate, and
+//   a patient who cannot confirm goes through the reason + Meditech Contact
+//   photo path into homeEmailNote. _ppValidEmail now also refuses the
+//   known-fake forms the backend already refuses. Needs Config.gs v2.56.
+//   No cache-format change, BUILD_ID not bumped.
+var APP_VERSION = 'v5.79';
+var APP_BUILT   = '2026-12-18';
 
 // ─── v5.55: DEVICE USAGE ────────────────────────────────────────────
 // Counts kept on the device (localStorage, survives reloads), keyed

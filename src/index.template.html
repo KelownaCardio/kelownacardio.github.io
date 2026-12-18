@@ -1059,6 +1059,21 @@ input[type=file] { display:none; }
         <button type="button" class="ap-list-pill" id="f-private-rate-msp" onclick="apPrivateRate('MSP')">MSP rates</button>
       </div>
       <input id="f-private-rate" type="hidden" value="BCMA">
+      <!-- v5.79: patient email. The JS has read #f-home-email since v5.33 and
+           apSubmit HARD-BLOCKS a private-pay add without a valid one, but the
+           input itself was never in this card — so ticking "Private pay
+           patient" could not be submitted at all: the gate asked for an email
+           with nowhere to type it, and Quebec (which auto-ticks private pay)
+           hit the same dead end. The read-back below is the other half: the
+           invoice carries PHI, so the address has to be confirmed WITH the
+           patient, not merely typed. -->
+      <label style="margin-top:10px">Patient email <span style="color:var(--red-t)">*</span></label>
+      <input id="f-home-email" type="email" inputmode="email" autocorrect="off" autocapitalize="off"
+             autocomplete="off" spellcheck="false" placeholder="name@example.com"
+             oninput="apEmailCheck()" style="font-size:16px;margin-bottom:4px">
+      <div id="f-home-email-msg" style="font-size:11px;line-height:1.45;color:var(--red-t)">Email is mandatory to deliver the invoice and MUST be confirmed with the patient as PHI will be included</div>
+      <div id="f-email-confirm-row" style="margin-top:8px"></div>
+      <div id="f-ppdoc-host" style="margin-top:10px"></div>
       <div style="margin-top:6px;font-size:10px;color:var(--text3);line-height:1.5">Claims are entered as usual. After discharge this patient is held from the iClinic export and a patient invoice (default <strong>BCMA</strong> rates) is generated with a pay-online link.</div>
     </div>
   </div>
@@ -1186,6 +1201,17 @@ input[type=file] { display:none; }
     <div class="modal-handle"></div>
     <div class="modal-title" id="disch-title">Discharge</div>
     <div id="disch-body"></div>
+  </div>
+</div>
+
+<!-- v5.79: private-pay email read-back. Its own sheet rather than the
+     discharge shell (#disch-modal), because this one opens over the Add
+     Patient PANE at intake, not inside the discharge flow. -->
+<div class="overlay top" id="pp-email-modal">
+  <div class="modal">
+    <div class="modal-handle"></div>
+    <div class="modal-title" id="pp-email-title">Email confirmation</div>
+    <div id="pp-email-body"></div>
   </div>
 </div>
 
