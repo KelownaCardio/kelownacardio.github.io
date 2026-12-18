@@ -551,7 +551,7 @@ function wardHtml(ward) {
                  '</span>' +
                  rowPencilHtml(p, 'Edit') +
                '</div>' +
-               '<div class="wp-meta">' + calcAgeGender(p) + ' &bull; ' + mrpLabel(p) + '</div>' +
+               '<div class="wp-meta">' + calcAgeGender(p) + ' &bull; ' + mrpLabel(p) + coverageChip(p) + '</div>' +
                '<div class="wp-acts">' +
                  wardActBtns(p) +
                  addClaimBtnHtml(p) +
@@ -797,7 +797,7 @@ function offRow(p) {
   var lastSeen = lastSeenByGroup(p);
   // Row 3: Age (Sex) · MRP · Dx
   var ageSex   = ageGenderShort(p);
-  var row3     = esc(ageSex) + ' &bull; ' + mrpLabel(p) + lastBilledChip(p);
+  var row3     = esc(ageSex) + ' &bull; ' + mrpLabel(p) + lastBilledChip(p) + coverageChip(p);
   return '<div class="alpha-row pt-card' + (dn ? ' done' : '') + '">' +
     '<div class="card-body">' +
     '<div class="loc-col" data-pid="' + p.id + '" onclick="openLocationEditEl(this)" title="Tap to move patient">' +
@@ -860,7 +860,7 @@ function alphaRow(p) {
         '<span class="wp-name" data-pid="' + p.id + '" onclick="openSummaryEl(this)">' + esc(String(p.last || '')) + ', ' + esc(String(p.first || '')) + '</span>' +
         rowPencilHtml(p, '') +
       '</div>' +
-      '<div class="wp-meta">' + calcAgeGender(p) + ' &bull; ' + mrpLabel(p) + lastBilledChip(p) + lastSeen + '</div>' +
+      '<div class="wp-meta">' + calcAgeGender(p) + ' &bull; ' + mrpLabel(p) + lastBilledChip(p) + coverageChip(p) + lastSeen + '</div>' +
       '<div class="wp-acts">' + quickActBtns(p) +
         addClaimBtnHtml(p) +
       '</div>' +
@@ -1222,6 +1222,46 @@ function quickCCUBtn(btn) {
 function lastBilledChip(p) {
   if (!p.lastBilled || !claimedToday(p)) return '';
   return '<span class="chip chip-green" style="font-size:9px;padding:1px 6px">' + esc(p.lastBilled) + '</span>';
+}
+
+// ── v5.81: coverage on the list card (step 5 of the private-pay flow) ──
+// Who is NOT an ordinary MSP inpatient, visible without opening anybody.
+// Private pay and OOP take the invoice path, never the iClinic CSV, and the
+// doctor is the only person who can fix a missing address or email while the
+// patient is still in the building — so the gap is shown where they already
+// look, not only at discharge. The basis is on the chip because MSP and BCMA
+// differ by roughly double and a mis-set basis is otherwise invisible until
+// the invoice is built.
+function coverageChip(p) {
+  if (!p) return '';
+  var priv = (p.privatePay === true || String(p.privatePay).toLowerCase() === 'true');
+  var oop  = (p.oop === true || String(p.oop).toLowerCase() === 'true');
+  if (!priv && !oop) return '';
+  var out = '';
+  if (priv) {
+    var basis = (String(p.rateMode || '').trim().toUpperCase() === 'MSP') ? 'MSP' : 'BCMA';
+    out += '<span class="chip chip-purple" style="font-size:9px;padding:1px 6px">Private ' + basis + '</span>';
+  } else {
+    var prov = String(p.homeProvince || '').trim().toUpperCase();
+    out += '<span class="chip chip-blue" style="font-size:9px;padding:1px 6px">OOP' +
+           (prov ? ' ' + esc(prov) : '') + '</span>';
+  }
+  // Red only, and only for what is actually outstanding — same rule the
+  // discharge gate uses, so the card and the gate can never disagree.
+  if (typeof _ppMissingDemogFields === 'function') {
+    var miss = [];
+    try { miss = _ppMissingDemogFields(p) || []; } catch (e) { miss = []; }
+    var want = [];
+    if (miss.indexOf('address')  !== -1) want.push('ADDRESS');
+    if (miss.indexOf('email')    !== -1) want.push('EMAIL');
+    if (miss.indexOf('province') !== -1) want.push('PROVINCE');
+    if (miss.indexOf('hcn')      !== -1) want.push('HEALTH #');
+    if (want.length) {
+      out += '<span class="chip chip-red" style="font-size:9px;padding:1px 6px;font-weight:800">' +
+             want.join(' + ') + ' NEEDED</span>';
+    }
+  }
+  return out;
 }
 
 // Named wrappers for data-ward buttons (avoid inline quote issues)

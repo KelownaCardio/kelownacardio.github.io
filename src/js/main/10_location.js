@@ -706,9 +706,16 @@ var PP_INTERP_CODES = {
   '8679':  'Echo — Doppler',
   '08662': 'Stress echo',
   '8662':  'Stress echo',
-  '08638': 'TEE',
-  '8638':  'TEE',
-  '33057': 'Contrast echo',
+  // v5.81: these two were crossed. Per the MSC Payment Schedule May 31 2026
+  // (Cardiology 12-9/12-10): 33057 is "Trans-esophageal echocardiography —
+  // procedure fee" ($169.20) and 08638 is "Echocardiography (real time)"
+  // ($104.16). 08638 was labelled 'TEE' and 33057 'Contrast echo'; neither
+  // was right, and contrast echo is a third code entirely (33094, a technical
+  // fee per vial, not billable by us). These labels are what the discharge
+  // gate reads back to the doctor, so a wrong one here invites the wrong code.
+  '08638': 'Echo \u2014 real time',
+  '8638':  'Echo \u2014 real time',
+  '33057': 'TEE',
   '33018': 'ECG interpretation',
   '00081': 'Emergency bedside care',
   '81':    'Emergency bedside care'
@@ -732,6 +739,131 @@ function _ppIsPrivateOrOOP(p) {
   if (!p) return false;
   return (p.privatePay === true || String(p.privatePay).toLowerCase() === 'true') ||
          (p.oop === true || String(p.oop).toLowerCase() === 'true');
+}
+
+// ── v5.81: "what will be sent" (step 7 of the private-pay flow) ──────
+// The last screen before a private-pay discharge is committed. Until v5.80
+// the doctor confirmed a discharge and the invoice was assembled later, out
+// of sight — Mazzoco's 2026-431 went out with no address and had to be
+// reissued as 431_UPDATED. This states the three facts that decide whether
+// the invoice is right BEFORE the discharge is final: what is being charged,
+// where it is going, and on which rate basis.
+//
+// HONESTY ABOUT THE TOTAL: on MSP basis the figure is exact — the app stamps
+// feeAmount on every claim and the invoice reads the same number. On BCMA it
+// is NOT, because BCMA_RATES lives only in Invoice.gs. Copying that table
+// into the frontend would create a second source of truth for money, which
+// is precisely the drift that left FEES and Invoice.gs disagreeing about
+// 33030/33093. So BCMA shows the services and says plainly that the invoice
+// builder prices them.
+function _ppStayClaims(p) {
+  var pd = String((p && p.phn) || '').replace(/\D/g, '');
+  if (!pd) return [];
+  var out = [];
+  (st.claims || []).forEach(function(c) {
+    if (!c) return;
+    if (String(c.phn || '').replace(/\D/g, '') !== pd) return;
+    out.push(c);
+  });
+  out.sort(function(a, b) { return _ppDayNum(a.date) - _ppDayNum(b.date); });
+  return out;
+}
+// DD/MM/YYYY → sortable number. Returns 0 for anything unparseable so a bad
+// date sorts first and is visible rather than silently dropped.
+function _ppDayNum(d) {
+  var m = String(d || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!m) return 0;
+  return parseInt(m[3], 10) * 10000 + parseInt(m[2], 10) * 100 + parseInt(m[1], 10);
+}
+function _ppShortDate(d) {
+  var m = String(d || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!m) return String(d || '');
+  var MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  return parseInt(m[1], 10) + ' ' + (MON[parseInt(m[2], 10) - 1] || '');
+}
+function _ppMoney(n) {
+  return '$' + Number(n).toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function _ppWhatWillBeSent(p) {
+  var priv = (p.privatePay === true || String(p.privatePay).toLowerCase() === 'true');
+  var qc   = /^(qc|pq|quebec)/i.test(String(p.homeProvince || '').trim());
+  if (!priv && !qc) return '';            // reciprocal OOP bills MSP, no invoice
+  var basis = (String(p.rateMode || '').trim().toUpperCase() === 'MSP') ? 'MSP' : 'BCMA';
+  var claims = _ppStayClaims(p);
+  if (!claims.length) {
+    return '<div style="background:var(--red-bg,#fbeaea);border:1px solid var(--red-t,#8a1a1a);' +
+        'border-radius:var(--r);padding:12px 13px;margin-bottom:12px">' +
+        '<div style="font-size:11px;font-weight:800;letter-spacing:.4px;color:var(--red-t,#8a1a1a)">' +
+          'NOTHING TO INVOICE</div>' +
+        '<div style="font-size:13px;margin-top:4px;line-height:1.45">No claims are recorded for ' +
+          'this patient, so the invoice would be empty.</div></div>';
+  }
+
+  var total = 0, unpriced = 0, rows = '';
+  claims.forEach(function(c) {
+    var code = String(c.feeCode || c.fee || '').replace(/\.0+$/, '');
+    var u    = parseInt(c.units, 10) || 1;
+    var amt  = parseFloat(c.feeAmount);
+    if (isNaN(amt) || amt <= 0) {
+      amt = (typeof FEE_RATES !== 'undefined' && FEE_RATES[code] != null) ? Number(FEE_RATES[code]) : NaN;
+    }
+    var line = isNaN(amt) ? NaN : amt * u;
+    if (isNaN(line)) unpriced++; else total += line;
+    rows += '<div style="display:flex;gap:6px;padding:1px 0">' +
+              '<span style="color:var(--text3);width:52px;flex:none">' + esc(_ppShortDate(c.date)) + '</span>' +
+              '<span style="flex:1">' + esc(code) + (u > 1 ? ' &times;' + u : '') +
+                (PP_INTERP_CODES[code] ? ' <span style="color:var(--text3)">' +
+                   esc(PP_INTERP_CODES[code]) + '</span>' : '') + '</span>' +
+              '<span style="font-weight:700">' + (isNaN(line) ? '—' : esc(_ppMoney(line))) + '</span>' +
+            '</div>';
+  });
+
+  var email = String(p.homeEmail || '').trim();
+  var conf  = String(p.homeEmailConfirmedAt || '').trim();
+  var span  = _ppShortDate(claims[0].date) +
+              (claims.length > 1 && claims[claims.length - 1].date !== claims[0].date
+                ? ' – ' + _ppShortDate(claims[claims.length - 1].date) : '');
+
+  var head = conf
+    ? '<div style="background:var(--green-bg,#e6f5ec);border:1px solid #7ec49a;border-radius:var(--r);' +
+        'padding:13px;margin:0 0 10px">' +
+        '<div style="font-size:11px;font-weight:800;letter-spacing:.4px;color:var(--green-t,#1a7a4a)">' +
+          '✓ READY TO INVOICE</div>' +
+        '<div style="font-size:13px;margin-top:4px;line-height:1.45">Email confirmed with the patient — ' +
+          esc(conf) + '.</div></div>'
+    : '<div style="background:#fff3cd;border:1px solid var(--amber-t);border-radius:var(--r);' +
+        'padding:13px;margin:0 0 10px">' +
+        '<div style="font-size:11px;font-weight:800;letter-spacing:.4px;color:var(--amber-t)">' +
+          'NOT READ BACK TO THE PATIENT</div>' +
+        '<div style="font-size:13px;margin-top:4px;line-height:1.45">The address on file was typed but ' +
+          'never confirmed aloud. The invoice carries PHI.</div></div>';
+
+  return head +
+    '<div style="background:var(--surface,#fff);border:.5px solid var(--border);border-radius:var(--r);' +
+      'padding:12px 13px;margin-bottom:12px">' +
+      '<div style="font-size:11px;font-weight:700;color:var(--text2);text-transform:uppercase;' +
+        'letter-spacing:.5px;margin-bottom:8px">What will be sent</div>' +
+      '<div style="font-size:12px;line-height:1.7">' + rows + '</div>' +
+      '<div style="display:flex;gap:6px;border-top:1px solid var(--border);margin-top:7px;padding-top:7px;' +
+        'font-size:12px">' +
+        '<span style="flex:1;font-weight:700">Services ' + esc(span) + '</span>' +
+        '<span style="font-weight:800">' + esc(_ppMoney(total)) +
+          (unpriced ? ' + ' + unpriced + ' unpriced' : '') + '</span>' +
+      '</div>' +
+      (basis === 'BCMA'
+        ? '<div style="font-size:11px;color:var(--amber-t);margin-top:6px;line-height:1.5">' +
+            'That total is the <b>MSP</b> value of these services. This patient is set to ' +
+            '<b>BCMA</b>, so the invoice will be priced higher — the exact figure is calculated ' +
+            'when the invoice is built.</div>'
+        : '') +
+      '<div style="font-size:12px;color:var(--text2);line-height:1.9;margin-top:7px">' +
+        '<div>To <span style="float:right;color:var(--text)">' +
+          (email ? esc(email) : '<b style="color:var(--red-t,#8a1a1a)">no email</b>') + '</span></div>' +
+        '<div>Rate basis <span style="float:right;color:var(--text)">' + esc(basis) +
+          (basis === 'MSP' ? '' : ' (private)') + '</span></div>' +
+      '</div>' +
+    '</div>';
 }
 
 // Step 0 body. Rendered into disch-body by _cvProceedDischarge.
@@ -760,6 +892,7 @@ function _ppStepInterp(pid) {
       status +
     '</div>' +
     _ppDemogBlock(p) +
+    _ppWhatWillBeSent(p) +
     '<div style="display:flex;flex-direction:column;gap:8px">' +
       _ppDoneButton(p) +
       '<button class="btn btn-s" style="margin:0" ' +
@@ -1136,6 +1269,10 @@ function _ppApplyDemogOCR(dataUrl) {
     // hand-ticked on the Add form and sits upstream of every invoicing bug.
     var payer = String(r.payer || '').trim().toUpperCase();
     if (payer === 'OOP')      { p.oop = true; p.privatePay = false; got.push('OOP'); }
+    // v5.81: BCMA is RIGHT here and is deliberately left alone. Meditech 'OOC'
+    // is out-of-COUNTRY — the insured-tourist case Kathryn named as the BCMA
+    // exception. The MSP default applies to ordinary self-pay patients ticked
+    // by hand on the Add form, not to a payer line that says out-of-country.
     else if (payer === 'OOC') { p.privatePay = true; p.oop = false;
                                 if (!p.rateMode) p.rateMode = 'BCMA'; got.push('private pay'); }
 

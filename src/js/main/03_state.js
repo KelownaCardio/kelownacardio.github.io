@@ -1,5 +1,29 @@
 // 03_state.js — App state, local storage, Google Sheets sync
 // ═══════════════════════════════════════════════════════
+// v5.81 (2026-12-18): PRIVATE-PAY FLOW, STEPS 3–7 + THE TEE REGRESSION.
+//        1. TEE IS BILLABLE AGAIN. TEECARD/TEEINT shipped in v4.80 and were
+//           deleted on 2026-08-13 by commit a6517e5, whose own header reads
+//           "version bump only in this file. New fee code 00081" — collateral
+//           from a stale base, not a decision. TEE has been unbillable for
+//           four months. Restored with Kathryn's own 2026-07-17 figures; the
+//           backend never stopped supporting the component codes.
+//        2. THE CODE LABELS WERE CROSSED. Per MSC May 31 2026 (Cardiology
+//           12-9/12-10) 33057 is the TEE procedure fee ($169.20) and 08638 is
+//           echocardiography (real time) ($104.16). 08638 was labelled 'TEE'
+//           and 33057 'Contrast echo' in PP_INTERP_CODES. Contrast echo is
+//           33094 — a technical fee per vial, deliberately NOT added.
+//        3. MSP IS NOW THE DEFAULT RATE BASIS for private pay (BCMA only for
+//           corporate coverage or an insured tourist). BCMA was pre-selected,
+//           pricing ordinary self-pay patients at roughly double.
+//        4. DOCUMENT CAPTURE IS NAMED, NOT A PILE (step 3) — health card /
+//           insurance card front and back, policy pages, each labelled into
+//           the Drive filename. Extended to OUT-OF-PROVINCE (non-Quebec)
+//           patients, whose home card carries the province + health number
+//           the discharge gate already demands.
+//        5. COVERAGE ON THE LIST CARD (step 5) — Private MSP/BCMA or OOP,
+//           plus a red chip naming exactly what is still missing.
+//        6. "WHAT WILL BE SENT" (step 7) — services, total, destination and
+//           rate basis, shown before the discharge is committed.
 // v4.99 (2026-08-15): ARCHIVE RECALL FIX. "Pull claims" on a >7-day
 //        discharged patient loaded the claims but never the patient:
 //        pullArchivedPatient guarded the push with `if (!getP(p.id))`, and
@@ -1018,7 +1042,7 @@ var BUILD_ID    = 'v4.51-2026-06-28-dedup-export';
 //   photo path into homeEmailNote. _ppValidEmail now also refuses the
 //   known-fake forms the backend already refuses. Needs Config.gs v2.56.
 //   No cache-format change, BUILD_ID not bumped.
-var APP_VERSION = 'v5.80';
+var APP_VERSION = 'v5.81';
 var APP_BUILT   = '2026-12-18';
 
 // ─── v5.55: DEVICE USAGE ────────────────────────────────────────────
