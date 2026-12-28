@@ -1,6 +1,13 @@
 // 04_billing.js — Modifier logic, BC stat holidays,
 //                 CCU consolidation, directive weekly limit
 // ═══════════════════════════════════════════════════════
+// v5.82 (2026-12-28, Kathryn): STAT DAY IN LIEU. bcStatHolidays() knew only
+//   the calendar date, so Mon 28 Dec 2026 (MSP's designated Boxing Day; the
+//   26th was a Saturday) billed as an ordinary weekday. A holiday that lands
+//   on a weekend now also designates the next free weekday. Rule checked
+//   against MSP's published list for 2023-2027 ("Designated holidays and
+//   close-off dates", gov.bc.ca). MSP issues that list yearly: re-check it.
+//   DataCheck.gs v2.72 carries the same rule; change both together.
 // v5.71 (2026-12-05, Kathryn): ICU COMPREHENSIVE CARE (1413 family).
 //   - ICU_COMP_FEES 1413/1423/1433/1443. compFeeForDate() bands by the SAME
 //     per-patient CCU episode as 1411 (any doctor; a 1-day gap resets).
@@ -62,7 +69,7 @@ function bcStatHolidays(year) {
   var easter = easterDate(y);
   var goodFri = new Date(easter); goodFri.setDate(easter.getDate()-2);
   var easterMon = new Date(easter); easterMon.setDate(easter.getDate()+1);
-  return [
+  var days = [
     new Date(y,0,1),          // New Year's Day
     nthMon(3,1),              // Family Day — 3rd Monday Feb
     goodFri,                  // Good Friday
@@ -76,9 +83,20 @@ function bcStatHolidays(year) {
     new Date(y,10,11),        // Remembrance Day
     new Date(y,11,25),        // Christmas Day
     new Date(y,11,26),        // Boxing Day
-  ].map(function(d) {
-    return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate());
+  ];
+  // MSP moves a holiday that lands on a weekend to the next free weekday
+  // (Christmas and Boxing Day both on a weekend -> Monday AND Tuesday).
+  // The weekend date itself still bills as a weekend. See header note.
+  function ymd(d) { return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate()); }
+  var keys = days.map(ymd);
+  days.forEach(function(d) {
+    if (d.getDay() !== 0 && d.getDay() !== 6) return;
+    var o = new Date(d);
+    do { o.setDate(o.getDate() + 1); }
+    while (o.getDay() === 0 || o.getDay() === 6 || keys.indexOf(ymd(o)) !== -1);
+    keys.push(ymd(o));
   });
+  return keys;
 }
 
 function isBCStat(dateStr) {

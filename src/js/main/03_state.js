@@ -1,5 +1,8 @@
 // 03_state.js — App state, local storage, Google Sheets sync
 // ═══════════════════════════════════════════════════════
+// v5.82 (2026-12-28): STAT DAY IN LIEU. Mon 28 Dec 2026 (Boxing Day in lieu)
+//        now bills stat call-outs. Change is in 04_billing.js; version bump
+//        only in this file.
 // v5.81 (2026-12-18): PRIVATE-PAY FLOW, STEPS 3–7 + THE TEE REGRESSION.
 //        1. TEE IS BILLABLE AGAIN. TEECARD/TEEINT shipped in v4.80 and were
 //           deleted on 2026-08-13 by commit a6517e5, whose own header reads
@@ -1042,8 +1045,8 @@ var BUILD_ID    = 'v4.51-2026-06-28-dedup-export';
 //   photo path into homeEmailNote. _ppValidEmail now also refuses the
 //   known-fake forms the backend already refuses. Needs Config.gs v2.56.
 //   No cache-format change, BUILD_ID not bumped.
-var APP_VERSION = 'v5.81';
-var APP_BUILT   = '2026-12-18';
+var APP_VERSION = 'v5.82';
+var APP_BUILT   = '2026-12-28';
 
 // ─── v5.55: DEVICE USAGE ────────────────────────────────────────────
 // Counts kept on the device (localStorage, survives reloads), keyed
