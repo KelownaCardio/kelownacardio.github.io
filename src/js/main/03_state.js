@@ -1,5 +1,9 @@
 // 03_state.js — App state, local storage, Google Sheets sync
 // ═══════════════════════════════════════════════════════
+// v5.84 (2026-12-28, Kathryn): PRIVACY. This repository is PUBLIC. Patient names,
+//        health numbers and an address in old notes and sample text are replaced
+//        with labels (Pt01...) and made-up samples. No change to how the app works.
+//        Never write a patient's name, PHN or date of birth in this code.
 // v5.83 (2026-12-28, Kathryn): 1. MSP RATES +3% for services dated 1 Jan 2027
 //        onward (02_constants, 06, 06c, 10, 11). 2. EDITING A CLAIM'S TIMES
 //        UPDATES ITS UNITS on 00081 and 01172 (06, 06c). Version bump only here.
@@ -1048,7 +1052,7 @@ var BUILD_ID    = 'v4.51-2026-06-28-dedup-export';
 //   photo path into homeEmailNote. _ppValidEmail now also refuses the
 //   known-fake forms the backend already refuses. Needs Config.gs v2.56.
 //   No cache-format change, BUILD_ID not bumped.
-var APP_VERSION = 'v5.83';
+var APP_VERSION = 'v5.84';
 var APP_BUILT   = '2026-12-28';
 
 // ─── v5.55: DEVICE USAGE ────────────────────────────────────────────
