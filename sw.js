@@ -8,7 +8,7 @@
 //
 // Convention: keep this in sync with the main app's APP_VERSION.
 
-var CACHE_VERSION = 'v5.82-1bc8a59e2593';
+var CACHE_VERSION = 'v5.83-710fe5d2ee04';
 var CACHE         = 'kgh-' + CACHE_VERSION;
 
 var SHELL = [

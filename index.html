@@ -1514,6 +1514,9 @@ var OCR_WORKER_URL = 'https://kgh-ocr.kathrynb77.workers.dev';
 // Covers cardiac, vascular, pulmonary, renal, metabolic,
 // and common non-cardiac conditions seen on a cardiology service
 // ═══════════════════════════════════════════════════════
+// v5.83 (2026-12-28, Kathryn): MSP RATES +3% FOR SERVICES DATED 1 JAN 2027
+//   ONWARD. New MSP_RATES_2027 + mspRate(). FEES and FEE_RATES keep the older
+//   rates for earlier dates; every price shown now goes through mspRate().
 // v5.71 (2026-12-05, Kathryn): ICU COMPREHENSIVE CARE 1413/1423/1433/1443
 //   (MSC May 31 2026, Critical Care §3 — critical care + ventilator support
 //   by the same physician). Added to FEES (cat 'CCU'); band picked by day in
@@ -1546,9 +1549,9 @@ function calcDailyTotal() {
     var rate;
     if (fee === 'CCU_DAILY') {
       var resolved = ccuFeeForDate({phn: c.phn}, c.date);
-      rate = FEE_RATES[resolved] || 0;
+      rate = mspRate(resolved, c.date);
     } else {
-      rate = FEE_RATES[fee] || 0;
+      rate = mspRate(fee, c.date);
     }
     total += rate * (c.units || 1);
     if (rate > 0) count++;
@@ -1698,9 +1701,9 @@ function openDailyClaimsList(filter) {
     var rate;
     if (fee === 'CCU_DAILY') {
       var resolved = ccuFeeForDate({phn: c.phn}, c.date);
-      rate = FEE_RATES[resolved] || 0;
+      rate = mspRate(resolved, c.date);
     } else {
-      rate = FEE_RATES[fee] || 0;
+      rate = mspRate(fee, c.date);
     }
     total += rate * (c.units || 1);
   });
@@ -1716,7 +1719,7 @@ function openDailyClaimsList(filter) {
       var fee   = String(c.fee   || '');
       var resolvedFee = (fee === 'CCU_DAILY') ? ccuFeeForDate({phn: c.phn}, c.date) : fee;
       var desc  = feeDesc[resolvedFee] || feeDesc[fee] || fee;
-      var rate  = FEE_RATES[resolvedFee] || 0;
+      var rate  = mspRate(resolvedFee, c.date);
       var amt   = (rate * (c.units || 1));
 
       // v4.46: Consults view shows location + start→end; All view shows fee + time.
@@ -1964,6 +1967,45 @@ function buildFeeRates() {
   return rates;
 }
 FEE_RATES = buildFeeRates();
+
+// ── MSP rates for services dated 1 Jan 2027 onward (+3%) ─────────────
+// MSP raised its fees 3% (remittances from 10 Nov 2026; seen on 34 codes, the
+// rest assumed). The older tables are left as they were ON PURPOSE: invoices
+// price claims when they are printed, so changing them would reprice an invoice
+// or receipt already sent. Must match Config.gs and fee_registry.json `msp_2027`;
+// _shared/billing-contract/verify.py checks it.
+var MSP_NEW_RATES_FROM = 20270101;   // service date, yyyymmdd
+var MSP_RATES_2027 = {
+  '00017': 27.43, '00081': 123.57, '00751': 266.00, '01172': 53.21, '08638': 44.83, '08662': 107.19,
+  '08679': 19.06, '1200': 81.45, '1201': 114.38, '1202': 81.45, '1205': 74.87, '1206': 102.38,
+  '1207': 74.87, '1411': 358.17, '1413': 534.59, '1421': 179.61, '1423': 270.29, '1431': 137.00,
+  '1433': 149.69, '1441': 142.69, '1443': 155.68, '33005': 100.06, '33006': 84.89, '33008': 65.87,
+  '33010': 191.72, '33012': 95.87, '33014': 68.46, '33018': 9.28, '33025': 108.87, '33030': 185.45,
+  '33035': 48.52, '33047': 69.66, '33057': 174.28, '33091': 73.65, '33093': 265.84, '78717': 84.66,
+  '78720': 45.13, 'ECHODOP': 92.71, 'STRECHO': 126.25, 'TEECARD': 238.17, 'TEEINT': 63.89
+};
+// The MSP rate for a code on a service date (DD/MM/YYYY, YYYY-MM-DD or a Date).
+// `oldRate` is what the existing table says; it is returned unchanged for any
+// earlier service date, an unreadable date, or a code with no new rate.
+function mspRateOn_(code, date, oldRate) {
+  if (date && date.getFullYear) date = date.getFullYear() + '-' + ('0' + (date.getMonth() + 1)).slice(-2) + '-' + ('0' + date.getDate()).slice(-2);
+  var s = String(date == null ? '' : date).trim(), n = 0;
+  var m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+  if (m) n = (+m[3]) * 10000 + (+m[2]) * 100 + (+m[1]);
+  else if ((m = s.match(/^(\d{4})-(\d{2})-(\d{2})/))) n = (+m[1]) * 10000 + (+m[2]) * 100 + (+m[3]);
+  var r = MSP_RATES_2027[String(code)];
+  return (n >= MSP_NEW_RATES_FROM && typeof r === 'number') ? r : oldRate;
+}
+
+// Rate for a code on a date (today if none given). 0 if unknown.
+function mspRate(code, date) {
+  return mspRateOn_(code, date || TODAY, FEE_RATES[code]) || 0;
+}
+// The same as '$186.14', for pickers and labels. '' if the code has no rate.
+function mspRateLabel(code, date) {
+  var r = mspRate(code, date);
+  return r ? '$' + r.toFixed(2) : '';
+}
 
 // Legacy fee codes that appeared in older versions of this app but were
 // invalid in MSC 2026 (14101/14105/14113). Kept so that historical claims
@@ -2574,6 +2616,9 @@ function selectIcd(code, label, dropdownId, hiddenId, inputId) {
 
 // 03_state.js — App state, local storage, Google Sheets sync
 // ═══════════════════════════════════════════════════════
+// v5.83 (2026-12-28, Kathryn): 1. MSP RATES +3% for services dated 1 Jan 2027
+//        onward (02_constants, 06, 06c, 10, 11). 2. EDITING A CLAIM'S TIMES
+//        UPDATES ITS UNITS on 00081 and 01172 (06, 06c). Version bump only here.
 // v5.82 (2026-12-28): STAT DAY IN LIEU. Mon 28 Dec 2026 (Boxing Day in lieu)
 //        now bills stat call-outs. Change is in 04_billing.js; version bump
 //        only in this file.
@@ -3619,7 +3664,7 @@ var BUILD_ID    = 'v4.51-2026-06-28-dedup-export';
 //   photo path into homeEmailNote. _ppValidEmail now also refuses the
 //   known-fake forms the backend already refuses. Needs Config.gs v2.56.
 //   No cache-format change, BUILD_ID not bumped.
-var APP_VERSION = 'v5.82';
+var APP_VERSION = 'v5.83';
 var APP_BUILT   = '2026-12-28';
 
 // ─── v5.55: DEVICE USAGE ────────────────────────────────────────────
@@ -8840,6 +8885,9 @@ function wpAddClaim(btn) {
 
 // 06_claim_screen.js — Tap-patient claim screen controller
 // ═══════════════════════════════════════════════════════
+// v5.83 (2026-12-28, Kathryn): UNITS FOR TIMED CODES ON EDIT. New
+//   timedUnitsFor_() (00081, 01172), used by the Edit-claim screen in 06c.
+//   Prices follow the claim's date (mspRate, 02_constants).
 // v5.71 (2026-12-05, Kathryn): ICU COMPREHENSIVE CARE on the Other-claim form
 //   (+Claim and Add Patient). Picking 1413/1423/1433/1443 bills the band for
 //   that date's day of the CCU episode. Day 1 (1413): start time optional;
@@ -8926,6 +8974,29 @@ function ocDurMins(start24, end24) {
 function sedationUnitsFromDur(durMins) {
   if (!durMins || durMins <= 0) return 0;
   return Math.ceil(durMins / 15);
+}
+
+// ── v5.83: units for a timed code from the claim's own times ─────────
+// Editing a claim's times used to leave its units alone, so a 00081 stretched
+// to two hours still billed one half hour. Returns null for any other code,
+// else { units, mins, less }. For 00081, minutes that fall in the first 30 of
+// the same doctor's consult on that patient and day belong to the consult and
+// are left out (`less`). c = { id, fee, alias, phn, date, startTime, endTime }.
+function timedUnitsFor_(c) {
+  var isEbc = (c.fee === EBC_CODE);
+  if (!isEbc && c.fee !== SEDATION_CODE) return null;
+  var mins = ocDurMins(c.startTime, c.endTime), less = 0;
+  if (!isEbc) return { units: sedationUnitsFromDur(mins), mins: mins, less: 0 };
+  if (mins > 0) {
+    (st.claims || []).forEach(function(k) {
+      if ((k.fee !== '33010' && k.fee !== '33012') || !k.startTime) return;
+      if (String(k.id) === String(c.id) || k.alias !== c.alias) return;
+      if (fmtClaimDate(k.date) !== fmtClaimDate(c.date) || !_ccfppPhnEq(k.phn, c.phn)) return;
+      var a = t2m(c.startTime), b = a + mins, ks = t2m(k.startTime);
+      less = Math.max(less, Math.min(b, ks + 30) - Math.max(a, ks));
+    });
+  }
+  return { units: ebcUnitsFromDur(mins - less), mins: mins, less: less };
 }
 
 function _openClaimScreen(pid) {
@@ -9029,7 +9100,7 @@ function feeSearch(query) {
 
   dd.innerHTML = matches.map(function(f) {
     var col = catColors[f.cat] || 'var(--text2)';
-    var amt = f.amount ? '<span style="font-size:11px;font-weight:700;color:var(--text2);margin-left:auto;padding-left:8px">' + esc(f.amount) + '</span>' : '';
+    var amt = mspRateLabel(f.code) ? '<span style="font-size:11px;font-weight:700;color:var(--text2);margin-left:auto;padding-left:8px">' + esc(mspRateLabel(f.code)) + '</span>' : '';
     return '<div class="ref-dd-row" data-code="' + esc(f.code) + '" data-desc="' + esc(f.desc) + '" ' +
       'onclick="selectFeeCode(this.getAttribute(\'data-code\'),this.getAttribute(\'data-desc\'))" ' +
       'style="display:flex;align-items:center;gap:4px">' +
@@ -9284,7 +9355,8 @@ function updateOtherPreview() {
     return;
   }
   var knownFee = FEES.find(function(f) { return f.code === fee; });
-  var amt      = knownFee && knownFee.amount ? '<span class="cp-amount" style="margin-left:8px;font-weight:700;color:var(--green-t)">' + esc(knownFee.amount) + '</span>' : '';
+  var _ocD     = (document.getElementById('oc-date') || {}).value || '';   // v5.83: price for the claim's date
+  var amt      = knownFee && mspRateLabel(fee, _ocD) ? '<span class="cp-amount" style="margin-left:8px;font-weight:700;color:var(--green-t)">' + esc(mspRateLabel(fee, _ocD)) + '</span>' : '';
 
   // v4.96: 00081 — live unit calculation from the start/end times.
   var extra = '';
@@ -9293,7 +9365,7 @@ function updateOtherPreview() {
     var e   = ocTime24('end');
     var dur = ebcDurMins(s, e);
     var u   = ebcUnitsFromDur(dur);
-    var rate = FEE_RATES[EBC_CODE] || 0;
+    var rate = mspRate(EBC_CODE, _ocD);
     if (dur > 0) {
       extra = '<div class="cp-row" style="font-size:12px;margin-top:4px">Bedside ' + dur +
         ' min &rarr; ' + u + ' &times; 30-min unit' + (u === 1 ? '' : 's') +
@@ -9314,7 +9386,7 @@ function updateOtherPreview() {
     if (_cp && _cdISO) {
       var _cf = compFeeForDate(_cp, fmtD(parseISODate(_cdISO)));
       extra = '<div class="cp-row" style="font-size:12px;margin-top:4px">This date bills <b>' + _cf +
-        '</b> ($' + (FEE_RATES[_cf] || 0).toFixed(2) + ')</div>';
+        '</b> ($' + mspRate(_cf, _cdISO).toFixed(2) + ')</div>';
     }
     extra += '<div style="font-size:11px;color:var(--text3);margin-top:3px">' + esc(ICU_COMP_EXPLANATION) + '</div>';
   }
@@ -9325,7 +9397,7 @@ function updateOtherPreview() {
     var sE   = ocTime24('end');
     var sDur = ocDurMins(sS, sE);
     var sU   = sedationUnitsFromDur(sDur);
-    var sRate = FEE_RATES[SEDATION_CODE] || 0;
+    var sRate = mspRate(SEDATION_CODE, _ocD);
     if (sDur > 0) {
       extra = '<div class="cp-row" style="font-size:12px;margin-top:4px">' + sDur +
         ' min &rarr; ' + sU + ' &times; 15-min unit' + (sU === 1 ? '' : 's') +
@@ -9447,7 +9519,7 @@ function submitOtherClaimFor(p, alias, opts) {
     var _made = 0;
     ECHO_BUNDLES[fee].parts.forEach(function(part) {
       var r = addClaim(pClone, part.code, part.code, 1, dateFmt, loc, start, notes,
-                       endTime || '', alias, { feeAmount: part.msp });
+                       endTime || '', alias, { feeAmount: mspRateOn_(part.code, dateFmt, part.msp) });
       if (r) _made++;
     });
     if (!_made) return false;   // every component blocked as duplicate — toast already shown
@@ -9551,7 +9623,7 @@ function _ebcEnsureModal() {
 function _ebcShowConsultSheet(p, pClone, alias, f, dur, fullUnits) {
   _ebcEnsureModal();
   var afterUnits = ebcUnitsFromDur(dur - 30);
-  var rate = FEE_RATES[EBC_CODE] || 0;
+  var rate = mspRate(EBC_CODE, f.dateFmt);
   _ebcPending = { p: p, pClone: pClone, alias: alias, f: f,
                   fullUnits: fullUnits, afterUnits: afterUnits };
 
@@ -10300,6 +10372,9 @@ function _doRestoreCommit(pid, list, mode, isoDate) {
 // 06c_patient_summary.js — Patient summary "baseball card"
 // Shows patient demographics + all claims chronologically.
 // Opens as a bottom sheet modal.
+// v5.83 (2026-12-28, Kathryn): EDITING TIMES NOW UPDATES UNITS on 00081 and
+//   01172, shown live before Save. Before this, a two-hour 00081 could go to MSP
+//   as one half hour.
 // v5.78 (2026-12-15, Kathryn): SUBMITTED CLAIMS CANNOT BE DELETED HERE.
 //   The ✕ is hidden for a claim already sent to MSP, and deleteClaimBtn
 //   refuses one if reached another way (the calendar gap-picker routes
@@ -11893,8 +11968,7 @@ function getFeeLabel(fee) {
 // Returns the $ amount for a fee code (e.g. '$186.14'), or empty string
 function getFeeAmount(fee) {
   if (fee === 'CCU_DAILY') return '';  // band not yet assigned
-  var f = FEES.find(function(x) { return x.code === fee; });
-  return f ? (f.amount || '') : '';
+  return mspRateLabel(fee);
 }
 
 function ptSummaryAddClaim(btn) {
@@ -11978,7 +12052,7 @@ function ceFeeInfo(code) {
   var c = String(code || '').trim();
   if (!c) return null;
   var hit = ceFeePool().find(function(f) { return f.code === c; });
-  if (hit) return { code:c, desc:hit.desc || '', amount:hit.amount || '', cat:hit.cat || '' };
+  if (hit) return { code:c, desc:hit.desc || '', amount:mspRateLabel(c), cat:hit.cat || '' };
   var legacy = (typeof LEGACY_FEE_LABELS !== 'undefined' && LEGACY_FEE_LABELS) ? LEGACY_FEE_LABELS[c] : '';
   return { code:c, desc:legacy || ('Fee code ' + c), amount:'', cat:'' };
 }
@@ -12020,7 +12094,7 @@ function ceFeeSearch(query) {
   }
   dd.innerHTML = matches.map(function(f) {
     var col = CE_FEE_CAT_COLORS[f.cat] || 'var(--text2)';
-    var amt = f.amount ? '<span style="font-size:11px;font-weight:700;color:var(--text2);margin-left:auto;padding-left:8px">' + esc(f.amount) + '</span>' : '';
+    var amt = mspRateLabel(f.code) ? '<span style="font-size:11px;font-weight:700;color:var(--text2);margin-left:auto;padding-left:8px">' + esc(mspRateLabel(f.code)) + '</span>' : '';
     return '<div class="ref-dd-row" data-code="' + esc(f.code) + '" data-desc="' + esc(f.desc || '') + '" ' +
       'onclick="ceFeeSelect(this.getAttribute(\'data-code\'),this.getAttribute(\'data-desc\'))" ' +
       'style="display:flex;align-items:center;gap:4px">' +
@@ -12166,6 +12240,7 @@ function openClaimEdit(btn) {
         '<div class="f1"><label>End time</label>' +
           _ceTimeRow('end', ceEndV) + '</div>' +
       '</div>' +
+      '<div id="ce-units" style="font-size:12px;margin:0 0 9px"></div>' +
       '<label style="margin-top:7px">Performing physician</label>' +
       '<select id="ce-alias" style="margin-bottom:7px">' + docOptions + '</select>' +
       '<label>Fee code</label>' + feePicker +
@@ -12206,8 +12281,47 @@ function openClaimEdit(btn) {
       '<button class="btn btn-s" style="margin:0;flex:1" onclick="hideClaimEditModal()">Cancel</button>' +
     '</div>';
 
-  document.getElementById('claim-edit-content').innerHTML = html;
+  var box = document.getElementById('claim-edit-content');
+  box.innerHTML = html;
+  // v5.83: keep the units line current while times, date, doctor or fee change.
+  var _upd = function() { setTimeout(function() { ceUnitsPreview(c); }, 0); };
+  box.oninput = box.onchange = box.onclick = box.onfocusout = _upd;
+  ceUnitsPreview(c);
   showModal('claim-edit-modal');
+}
+
+// v5.83: the claim as the open Edit form would save it (times, date, fee).
+function ceDraft_(c) {
+  var v = function(id) { return (document.getElementById(id) || {}).value || ''; };
+  var iso = v('ce-date'), d = iso.split('-');
+  return { id: c.id, phn: c.phn,
+           fee:   v('ce-fee').trim() || c.fee,
+           alias: v('ce-alias') || c.alias,
+           date:  /^\d{4}-\d{2}-\d{2}$/.test(iso) ? d[2] + '/' + d[1] + '/' + d[0] : c.date,
+           startTime: ceTime24('start') || fmtStartTime(c.startTime || ''),
+           endTime:   ceTime24('end')   || fmtStartTime(c.endTime   || '') };
+}
+
+function ceTimedUnits_(c, n) {
+  if (String(c.submitted) === 'true' && n.fee === c.fee &&
+      fmtClaimDate(n.date) === fmtClaimDate(c.date) &&
+      t2m(n.startTime) === t2m(fmtStartTime(c.startTime || '')) &&
+      t2m(n.endTime) === t2m(fmtStartTime(c.endTime || ''))) return null;
+  return timedUnitsFor_(n);
+}
+
+function ceUnitsPreview(c) {
+  var el = document.getElementById('ce-units');
+  if (!el) return;
+  var n = ceDraft_(c), t = ceTimedUnits_(c, n);
+  if (!t) { el.innerHTML = ''; return; }
+  var was = parseFloat(c.units) || 1;
+  el.innerHTML = t.units
+    ? t.mins + ' min' + (t.less ? ' less ' + t.less + ' covered by the consult' : '') +
+      ' &rarr; <b>' + t.units + ' unit' + (t.units === 1 ? '' : 's') + '</b> = <b>$' +
+      (t.units * mspRate(n.fee, n.date)).toFixed(2) + '</b>' +
+      (t.units !== was ? ' <span style="color:var(--amber-t)">(was ' + was + ')</span>' : '')
+    : '<span style="color:var(--red-t)">' + (t.mins ? 'Too short to bill' : 'Enter start and end time') + '</span>';
 }
 
 function saveClaimEdit(btn) {
@@ -12236,6 +12350,22 @@ function saveClaimEdit(btn) {
     newDate = dp[2] + '/' + dp[1] + '/' + dp[0];
   }
 
+  // v5.83: 00081 and 01172 bill by time, so their units follow the times.
+  // Checked before anything is written, so a refusal leaves the claim as it was.
+  // ceTimedUnits_ is null for other codes and for a sent claim whose times,
+  // date and fee are not being changed (a note edit must not alter it).
+  var _tuDraft = ceDraft_(c), _tu = ceTimedUnits_(c, _tuDraft);
+  var _wasTimed = (c.fee === EBC_CODE || c.fee === SEDATION_CODE);
+  if (_tu) {
+    if (!_tu.units) {
+      showToast(_tuDraft.fee + ': ' + (_tu.mins ? 'too short to bill once the consult is taken out — check the times'
+                                               : 'enter a start and end time'), 'error');
+      return;
+    }
+    if (_tu.mins > 240 && !confirm(_tuDraft.fee + ' will bill ' + _tu.units + ' units for ' +
+        _tuDraft.startTime + '–' + _tuDraft.endTime + ' (' + _tu.mins + ' minutes). Is that right?')) return;
+  }
+
   var _ccfppOldDate = c.date, _ccfppOldAlias = c.alias;
   var _oldFee = c.fee;
 
@@ -12257,6 +12387,8 @@ function saveClaimEdit(btn) {
   }
 
   c.fee     = newFee;
+  if (_tu) c.units = _tu.units;                       // v5.83
+  else if (_wasTimed && newFee !== _oldFee) c.units = 1;  // no longer a timed code
 
   c.icd     = newIcd;
   c.date    = newDate;
@@ -19136,6 +19268,8 @@ async function ppDocUploadPending(prefix, p) {
 }
 // 10_location.js — Location change screen + discharge modal
 //
+// v5.83 (2026-12-28, Kathryn): "What will be sent" prices each line for its
+//   own date (mspRate), as the invoice does.
 // v5.79 (2026-12-18, Kathryn): _ppValidEmail REFUSES THE KNOWN-FAKE FORMS.
 //   The app accepted 'noemail@gmail.com' and 'unkown@unkown.com' as valid —
 //   they are well-formed — so the discharge gate passed, the OOP tab showed a
@@ -19942,7 +20076,7 @@ function _ppWhatWillBeSent(p) {
     var u    = parseInt(c.units, 10) || 1;
     var amt  = parseFloat(c.feeAmount);
     if (isNaN(amt) || amt <= 0) {
-      amt = (typeof FEE_RATES !== 'undefined' && FEE_RATES[code] != null) ? Number(FEE_RATES[code]) : NaN;
+      amt = mspRate(code, fmtClaimDate(c.date)) || NaN;   // v5.83: same date rule as Invoice.gs v1.29
     }
     var line = isNaN(amt) ? NaN : amt * u;
     if (isNaN(line)) unpriced++; else total += line;
@@ -20468,6 +20602,7 @@ function _ppCommitPatient(p) {
 }
 // 11_export.js — export queue helpers (CSV export removed v3.75;
 //   all CSV generation handled by Google Sheets Apps Script)
+// v5.83 (2026-12-28): leaderboard dollars use the rate for the claim's date.
 // ═══════════════════════════════════════════════════════
 
 function purgeSubmittedClaims() {
@@ -20966,9 +21101,9 @@ function _computeLeaderboard() {
       var rate;
       if (fee === 'CCU_DAILY') {
         resolved = ccuFeeForDate({ phn: c.phn }, c.date);
-        rate = FEE_RATES[resolved] || 0;
+        rate = mspRate(resolved, c.date);
       } else {
-        rate = FEE_RATES[fee] || 0;
+        rate = mspRate(fee, c.date);
       }
       if (resolved === '1411') ccuAdmits++;
       if (resolved === '33010' || resolved === '33012' || resolved === '1411') consults++;
@@ -27655,5 +27790,5 @@ function dbgCopyLast() {
 <div id="sync-guard">
   <div class="sync-guard-banner"><span class="sg-spin"></span>Refreshing latest patient data&#8230;</div>
 </div>
-<script>var BUILD_HASH = "1bc8a59e2593";</script></body>
+<script>var BUILD_HASH = "710fe5d2ee04";</script></body>
 </html>
