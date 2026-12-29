@@ -1,5 +1,8 @@
 // 03_state.js — App state, local storage, Google Sheets sync
 // ═══════════════════════════════════════════════════════
+// v5.83 (2026-12-28, Kathryn): 1. MSP RATES +3% for services dated 1 Jan 2027
+//        onward (02_constants, 06, 06c, 10, 11). 2. EDITING A CLAIM'S TIMES
+//        UPDATES ITS UNITS on 00081 and 01172 (06, 06c). Version bump only here.
 // v5.82 (2026-12-28): STAT DAY IN LIEU. Mon 28 Dec 2026 (Boxing Day in lieu)
 //        now bills stat call-outs. Change is in 04_billing.js; version bump
 //        only in this file.
@@ -1045,7 +1048,7 @@ var BUILD_ID    = 'v4.51-2026-06-28-dedup-export';
 //   photo path into homeEmailNote. _ppValidEmail now also refuses the
 //   known-fake forms the backend already refuses. Needs Config.gs v2.56.
 //   No cache-format change, BUILD_ID not bumped.
-var APP_VERSION = 'v5.82';
+var APP_VERSION = 'v5.83';
 var APP_BUILT   = '2026-12-28';
 
 // ─── v5.55: DEVICE USAGE ────────────────────────────────────────────

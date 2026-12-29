@@ -3,6 +3,9 @@
 // Covers cardiac, vascular, pulmonary, renal, metabolic,
 // and common non-cardiac conditions seen on a cardiology service
 // ═══════════════════════════════════════════════════════
+// v5.83 (2026-12-28, Kathryn): MSP RATES +3% FOR SERVICES DATED 1 JAN 2027
+//   ONWARD. New MSP_RATES_2027 + mspRate(). FEES and FEE_RATES keep the older
+//   rates for earlier dates; every price shown now goes through mspRate().
 // v5.71 (2026-12-05, Kathryn): ICU COMPREHENSIVE CARE 1413/1423/1433/1443
 //   (MSC May 31 2026, Critical Care §3 — critical care + ventilator support
 //   by the same physician). Added to FEES (cat 'CCU'); band picked by day in
@@ -35,9 +38,9 @@ function calcDailyTotal() {
     var rate;
     if (fee === 'CCU_DAILY') {
       var resolved = ccuFeeForDate({phn: c.phn}, c.date);
-      rate = FEE_RATES[resolved] || 0;
+      rate = mspRate(resolved, c.date);
     } else {
-      rate = FEE_RATES[fee] || 0;
+      rate = mspRate(fee, c.date);
     }
     total += rate * (c.units || 1);
     if (rate > 0) count++;
@@ -187,9 +190,9 @@ function openDailyClaimsList(filter) {
     var rate;
     if (fee === 'CCU_DAILY') {
       var resolved = ccuFeeForDate({phn: c.phn}, c.date);
-      rate = FEE_RATES[resolved] || 0;
+      rate = mspRate(resolved, c.date);
     } else {
-      rate = FEE_RATES[fee] || 0;
+      rate = mspRate(fee, c.date);
     }
     total += rate * (c.units || 1);
   });
@@ -205,7 +208,7 @@ function openDailyClaimsList(filter) {
       var fee   = String(c.fee   || '');
       var resolvedFee = (fee === 'CCU_DAILY') ? ccuFeeForDate({phn: c.phn}, c.date) : fee;
       var desc  = feeDesc[resolvedFee] || feeDesc[fee] || fee;
-      var rate  = FEE_RATES[resolvedFee] || 0;
+      var rate  = mspRate(resolvedFee, c.date);
       var amt   = (rate * (c.units || 1));
 
       // v4.46: Consults view shows location + start→end; All view shows fee + time.
@@ -453,6 +456,45 @@ function buildFeeRates() {
   return rates;
 }
 FEE_RATES = buildFeeRates();
+
+// ── MSP rates for services dated 1 Jan 2027 onward (+3%) ─────────────
+// MSP raised its fees 3% (remittances from 10 Nov 2026; seen on 34 codes, the
+// rest assumed). The older tables are left as they were ON PURPOSE: invoices
+// price claims when they are printed, so changing them would reprice an invoice
+// or receipt already sent. Must match Config.gs and fee_registry.json `msp_2027`;
+// _shared/billing-contract/verify.py checks it.
+var MSP_NEW_RATES_FROM = 20270101;   // service date, yyyymmdd
+var MSP_RATES_2027 = {
+  '00017': 27.43, '00081': 123.57, '00751': 266.00, '01172': 53.21, '08638': 44.83, '08662': 107.19,
+  '08679': 19.06, '1200': 81.45, '1201': 114.38, '1202': 81.45, '1205': 74.87, '1206': 102.38,
+  '1207': 74.87, '1411': 358.17, '1413': 534.59, '1421': 179.61, '1423': 270.29, '1431': 137.00,
+  '1433': 149.69, '1441': 142.69, '1443': 155.68, '33005': 100.06, '33006': 84.89, '33008': 65.87,
+  '33010': 191.72, '33012': 95.87, '33014': 68.46, '33018': 9.28, '33025': 108.87, '33030': 185.45,
+  '33035': 48.52, '33047': 69.66, '33057': 174.28, '33091': 73.65, '33093': 265.84, '78717': 84.66,
+  '78720': 45.13, 'ECHODOP': 92.71, 'STRECHO': 126.25, 'TEECARD': 238.17, 'TEEINT': 63.89
+};
+// The MSP rate for a code on a service date (DD/MM/YYYY, YYYY-MM-DD or a Date).
+// `oldRate` is what the existing table says; it is returned unchanged for any
+// earlier service date, an unreadable date, or a code with no new rate.
+function mspRateOn_(code, date, oldRate) {
+  if (date && date.getFullYear) date = date.getFullYear() + '-' + ('0' + (date.getMonth() + 1)).slice(-2) + '-' + ('0' + date.getDate()).slice(-2);
+  var s = String(date == null ? '' : date).trim(), n = 0;
+  var m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+  if (m) n = (+m[3]) * 10000 + (+m[2]) * 100 + (+m[1]);
+  else if ((m = s.match(/^(\d{4})-(\d{2})-(\d{2})/))) n = (+m[1]) * 10000 + (+m[2]) * 100 + (+m[3]);
+  var r = MSP_RATES_2027[String(code)];
+  return (n >= MSP_NEW_RATES_FROM && typeof r === 'number') ? r : oldRate;
+}
+
+// Rate for a code on a date (today if none given). 0 if unknown.
+function mspRate(code, date) {
+  return mspRateOn_(code, date || TODAY, FEE_RATES[code]) || 0;
+}
+// The same as '$186.14', for pickers and labels. '' if the code has no rate.
+function mspRateLabel(code, date) {
+  var r = mspRate(code, date);
+  return r ? '$' + r.toFixed(2) : '';
+}
 
 // Legacy fee codes that appeared in older versions of this app but were
 // invalid in MSC 2026 (14101/14105/14113). Kept so that historical claims

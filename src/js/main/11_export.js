@@ -1,5 +1,6 @@
 // 11_export.js — export queue helpers (CSV export removed v3.75;
 //   all CSV generation handled by Google Sheets Apps Script)
+// v5.83 (2026-12-28): leaderboard dollars use the rate for the claim's date.
 // ═══════════════════════════════════════════════════════
 
 function purgeSubmittedClaims() {
@@ -498,9 +499,9 @@ function _computeLeaderboard() {
       var rate;
       if (fee === 'CCU_DAILY') {
         resolved = ccuFeeForDate({ phn: c.phn }, c.date);
-        rate = FEE_RATES[resolved] || 0;
+        rate = mspRate(resolved, c.date);
       } else {
-        rate = FEE_RATES[fee] || 0;
+        rate = mspRate(fee, c.date);
       }
       if (resolved === '1411') ccuAdmits++;
       if (resolved === '33010' || resolved === '33012' || resolved === '1411') consults++;

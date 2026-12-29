@@ -1,5 +1,7 @@
 // 10_location.js — Location change screen + discharge modal
 //
+// v5.83 (2026-12-28, Kathryn): "What will be sent" prices each line for its
+//   own date (mspRate), as the invoice does.
 // v5.79 (2026-12-18, Kathryn): _ppValidEmail REFUSES THE KNOWN-FAKE FORMS.
 //   The app accepted 'noemail@gmail.com' and 'unkown@unkown.com' as valid —
 //   they are well-formed — so the discharge gate passed, the OOP tab showed a
@@ -806,7 +808,7 @@ function _ppWhatWillBeSent(p) {
     var u    = parseInt(c.units, 10) || 1;
     var amt  = parseFloat(c.feeAmount);
     if (isNaN(amt) || amt <= 0) {
-      amt = (typeof FEE_RATES !== 'undefined' && FEE_RATES[code] != null) ? Number(FEE_RATES[code]) : NaN;
+      amt = mspRate(code, fmtClaimDate(c.date)) || NaN;   // v5.83: same date rule as Invoice.gs v1.29
     }
     var line = isNaN(amt) ? NaN : amt * u;
     if (isNaN(line)) unpriced++; else total += line;

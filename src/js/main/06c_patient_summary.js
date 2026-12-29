@@ -1,6 +1,9 @@
 // 06c_patient_summary.js — Patient summary "baseball card"
 // Shows patient demographics + all claims chronologically.
 // Opens as a bottom sheet modal.
+// v5.83 (2026-12-28, Kathryn): EDITING TIMES NOW UPDATES UNITS on 00081 and
+//   01172, shown live before Save. Before this, a two-hour 00081 could go to MSP
+//   as one half hour.
 // v5.78 (2026-12-15, Kathryn): SUBMITTED CLAIMS CANNOT BE DELETED HERE.
 //   The ✕ is hidden for a claim already sent to MSP, and deleteClaimBtn
 //   refuses one if reached another way (the calendar gap-picker routes
@@ -1594,8 +1597,7 @@ function getFeeLabel(fee) {
 // Returns the $ amount for a fee code (e.g. '$186.14'), or empty string
 function getFeeAmount(fee) {
   if (fee === 'CCU_DAILY') return '';  // band not yet assigned
-  var f = FEES.find(function(x) { return x.code === fee; });
-  return f ? (f.amount || '') : '';
+  return mspRateLabel(fee);
 }
 
 function ptSummaryAddClaim(btn) {
@@ -1679,7 +1681,7 @@ function ceFeeInfo(code) {
   var c = String(code || '').trim();
   if (!c) return null;
   var hit = ceFeePool().find(function(f) { return f.code === c; });
-  if (hit) return { code:c, desc:hit.desc || '', amount:hit.amount || '', cat:hit.cat || '' };
+  if (hit) return { code:c, desc:hit.desc || '', amount:mspRateLabel(c), cat:hit.cat || '' };
   var legacy = (typeof LEGACY_FEE_LABELS !== 'undefined' && LEGACY_FEE_LABELS) ? LEGACY_FEE_LABELS[c] : '';
   return { code:c, desc:legacy || ('Fee code ' + c), amount:'', cat:'' };
 }
@@ -1721,7 +1723,7 @@ function ceFeeSearch(query) {
   }
   dd.innerHTML = matches.map(function(f) {
     var col = CE_FEE_CAT_COLORS[f.cat] || 'var(--text2)';
-    var amt = f.amount ? '<span style="font-size:11px;font-weight:700;color:var(--text2);margin-left:auto;padding-left:8px">' + esc(f.amount) + '</span>' : '';
+    var amt = mspRateLabel(f.code) ? '<span style="font-size:11px;font-weight:700;color:var(--text2);margin-left:auto;padding-left:8px">' + esc(mspRateLabel(f.code)) + '</span>' : '';
     return '<div class="ref-dd-row" data-code="' + esc(f.code) + '" data-desc="' + esc(f.desc || '') + '" ' +
       'onclick="ceFeeSelect(this.getAttribute(\'data-code\'),this.getAttribute(\'data-desc\'))" ' +
       'style="display:flex;align-items:center;gap:4px">' +
@@ -1867,6 +1869,7 @@ function openClaimEdit(btn) {
         '<div class="f1"><label>End time</label>' +
           _ceTimeRow('end', ceEndV) + '</div>' +
       '</div>' +
+      '<div id="ce-units" style="font-size:12px;margin:0 0 9px"></div>' +
       '<label style="margin-top:7px">Performing physician</label>' +
       '<select id="ce-alias" style="margin-bottom:7px">' + docOptions + '</select>' +
       '<label>Fee code</label>' + feePicker +
@@ -1907,8 +1910,47 @@ function openClaimEdit(btn) {
       '<button class="btn btn-s" style="margin:0;flex:1" onclick="hideClaimEditModal()">Cancel</button>' +
     '</div>';
 
-  document.getElementById('claim-edit-content').innerHTML = html;
+  var box = document.getElementById('claim-edit-content');
+  box.innerHTML = html;
+  // v5.83: keep the units line current while times, date, doctor or fee change.
+  var _upd = function() { setTimeout(function() { ceUnitsPreview(c); }, 0); };
+  box.oninput = box.onchange = box.onclick = box.onfocusout = _upd;
+  ceUnitsPreview(c);
   showModal('claim-edit-modal');
+}
+
+// v5.83: the claim as the open Edit form would save it (times, date, fee).
+function ceDraft_(c) {
+  var v = function(id) { return (document.getElementById(id) || {}).value || ''; };
+  var iso = v('ce-date'), d = iso.split('-');
+  return { id: c.id, phn: c.phn,
+           fee:   v('ce-fee').trim() || c.fee,
+           alias: v('ce-alias') || c.alias,
+           date:  /^\d{4}-\d{2}-\d{2}$/.test(iso) ? d[2] + '/' + d[1] + '/' + d[0] : c.date,
+           startTime: ceTime24('start') || fmtStartTime(c.startTime || ''),
+           endTime:   ceTime24('end')   || fmtStartTime(c.endTime   || '') };
+}
+
+function ceTimedUnits_(c, n) {
+  if (String(c.submitted) === 'true' && n.fee === c.fee &&
+      fmtClaimDate(n.date) === fmtClaimDate(c.date) &&
+      t2m(n.startTime) === t2m(fmtStartTime(c.startTime || '')) &&
+      t2m(n.endTime) === t2m(fmtStartTime(c.endTime || ''))) return null;
+  return timedUnitsFor_(n);
+}
+
+function ceUnitsPreview(c) {
+  var el = document.getElementById('ce-units');
+  if (!el) return;
+  var n = ceDraft_(c), t = ceTimedUnits_(c, n);
+  if (!t) { el.innerHTML = ''; return; }
+  var was = parseFloat(c.units) || 1;
+  el.innerHTML = t.units
+    ? t.mins + ' min' + (t.less ? ' less ' + t.less + ' covered by the consult' : '') +
+      ' &rarr; <b>' + t.units + ' unit' + (t.units === 1 ? '' : 's') + '</b> = <b>$' +
+      (t.units * mspRate(n.fee, n.date)).toFixed(2) + '</b>' +
+      (t.units !== was ? ' <span style="color:var(--amber-t)">(was ' + was + ')</span>' : '')
+    : '<span style="color:var(--red-t)">' + (t.mins ? 'Too short to bill' : 'Enter start and end time') + '</span>';
 }
 
 function saveClaimEdit(btn) {
@@ -1937,6 +1979,22 @@ function saveClaimEdit(btn) {
     newDate = dp[2] + '/' + dp[1] + '/' + dp[0];
   }
 
+  // v5.83: 00081 and 01172 bill by time, so their units follow the times.
+  // Checked before anything is written, so a refusal leaves the claim as it was.
+  // ceTimedUnits_ is null for other codes and for a sent claim whose times,
+  // date and fee are not being changed (a note edit must not alter it).
+  var _tuDraft = ceDraft_(c), _tu = ceTimedUnits_(c, _tuDraft);
+  var _wasTimed = (c.fee === EBC_CODE || c.fee === SEDATION_CODE);
+  if (_tu) {
+    if (!_tu.units) {
+      showToast(_tuDraft.fee + ': ' + (_tu.mins ? 'too short to bill once the consult is taken out — check the times'
+                                               : 'enter a start and end time'), 'error');
+      return;
+    }
+    if (_tu.mins > 240 && !confirm(_tuDraft.fee + ' will bill ' + _tu.units + ' units for ' +
+        _tuDraft.startTime + '–' + _tuDraft.endTime + ' (' + _tu.mins + ' minutes). Is that right?')) return;
+  }
+
   var _ccfppOldDate = c.date, _ccfppOldAlias = c.alias;
   var _oldFee = c.fee;
 
@@ -1958,6 +2016,8 @@ function saveClaimEdit(btn) {
   }
 
   c.fee     = newFee;
+  if (_tu) c.units = _tu.units;                       // v5.83
+  else if (_wasTimed && newFee !== _oldFee) c.units = 1;  // no longer a timed code
 
   c.icd     = newIcd;
   c.date    = newDate;

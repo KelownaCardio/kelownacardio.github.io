@@ -1,5 +1,8 @@
 // 06_claim_screen.js — Tap-patient claim screen controller
 // ═══════════════════════════════════════════════════════
+// v5.83 (2026-12-28, Kathryn): UNITS FOR TIMED CODES ON EDIT. New
+//   timedUnitsFor_() (00081, 01172), used by the Edit-claim screen in 06c.
+//   Prices follow the claim's date (mspRate, 02_constants).
 // v5.71 (2026-12-05, Kathryn): ICU COMPREHENSIVE CARE on the Other-claim form
 //   (+Claim and Add Patient). Picking 1413/1423/1433/1443 bills the band for
 //   that date's day of the CCU episode. Day 1 (1413): start time optional;
@@ -86,6 +89,29 @@ function ocDurMins(start24, end24) {
 function sedationUnitsFromDur(durMins) {
   if (!durMins || durMins <= 0) return 0;
   return Math.ceil(durMins / 15);
+}
+
+// ── v5.83: units for a timed code from the claim's own times ─────────
+// Editing a claim's times used to leave its units alone, so a 00081 stretched
+// to two hours still billed one half hour. Returns null for any other code,
+// else { units, mins, less }. For 00081, minutes that fall in the first 30 of
+// the same doctor's consult on that patient and day belong to the consult and
+// are left out (`less`). c = { id, fee, alias, phn, date, startTime, endTime }.
+function timedUnitsFor_(c) {
+  var isEbc = (c.fee === EBC_CODE);
+  if (!isEbc && c.fee !== SEDATION_CODE) return null;
+  var mins = ocDurMins(c.startTime, c.endTime), less = 0;
+  if (!isEbc) return { units: sedationUnitsFromDur(mins), mins: mins, less: 0 };
+  if (mins > 0) {
+    (st.claims || []).forEach(function(k) {
+      if ((k.fee !== '33010' && k.fee !== '33012') || !k.startTime) return;
+      if (String(k.id) === String(c.id) || k.alias !== c.alias) return;
+      if (fmtClaimDate(k.date) !== fmtClaimDate(c.date) || !_ccfppPhnEq(k.phn, c.phn)) return;
+      var a = t2m(c.startTime), b = a + mins, ks = t2m(k.startTime);
+      less = Math.max(less, Math.min(b, ks + 30) - Math.max(a, ks));
+    });
+  }
+  return { units: ebcUnitsFromDur(mins - less), mins: mins, less: less };
 }
 
 function _openClaimScreen(pid) {
@@ -189,7 +215,7 @@ function feeSearch(query) {
 
   dd.innerHTML = matches.map(function(f) {
     var col = catColors[f.cat] || 'var(--text2)';
-    var amt = f.amount ? '<span style="font-size:11px;font-weight:700;color:var(--text2);margin-left:auto;padding-left:8px">' + esc(f.amount) + '</span>' : '';
+    var amt = mspRateLabel(f.code) ? '<span style="font-size:11px;font-weight:700;color:var(--text2);margin-left:auto;padding-left:8px">' + esc(mspRateLabel(f.code)) + '</span>' : '';
     return '<div class="ref-dd-row" data-code="' + esc(f.code) + '" data-desc="' + esc(f.desc) + '" ' +
       'onclick="selectFeeCode(this.getAttribute(\'data-code\'),this.getAttribute(\'data-desc\'))" ' +
       'style="display:flex;align-items:center;gap:4px">' +
@@ -444,7 +470,8 @@ function updateOtherPreview() {
     return;
   }
   var knownFee = FEES.find(function(f) { return f.code === fee; });
-  var amt      = knownFee && knownFee.amount ? '<span class="cp-amount" style="margin-left:8px;font-weight:700;color:var(--green-t)">' + esc(knownFee.amount) + '</span>' : '';
+  var _ocD     = (document.getElementById('oc-date') || {}).value || '';   // v5.83: price for the claim's date
+  var amt      = knownFee && mspRateLabel(fee, _ocD) ? '<span class="cp-amount" style="margin-left:8px;font-weight:700;color:var(--green-t)">' + esc(mspRateLabel(fee, _ocD)) + '</span>' : '';
 
   // v4.96: 00081 — live unit calculation from the start/end times.
   var extra = '';
@@ -453,7 +480,7 @@ function updateOtherPreview() {
     var e   = ocTime24('end');
     var dur = ebcDurMins(s, e);
     var u   = ebcUnitsFromDur(dur);
-    var rate = FEE_RATES[EBC_CODE] || 0;
+    var rate = mspRate(EBC_CODE, _ocD);
     if (dur > 0) {
       extra = '<div class="cp-row" style="font-size:12px;margin-top:4px">Bedside ' + dur +
         ' min &rarr; ' + u + ' &times; 30-min unit' + (u === 1 ? '' : 's') +
@@ -474,7 +501,7 @@ function updateOtherPreview() {
     if (_cp && _cdISO) {
       var _cf = compFeeForDate(_cp, fmtD(parseISODate(_cdISO)));
       extra = '<div class="cp-row" style="font-size:12px;margin-top:4px">This date bills <b>' + _cf +
-        '</b> ($' + (FEE_RATES[_cf] || 0).toFixed(2) + ')</div>';
+        '</b> ($' + mspRate(_cf, _cdISO).toFixed(2) + ')</div>';
     }
     extra += '<div style="font-size:11px;color:var(--text3);margin-top:3px">' + esc(ICU_COMP_EXPLANATION) + '</div>';
   }
@@ -485,7 +512,7 @@ function updateOtherPreview() {
     var sE   = ocTime24('end');
     var sDur = ocDurMins(sS, sE);
     var sU   = sedationUnitsFromDur(sDur);
-    var sRate = FEE_RATES[SEDATION_CODE] || 0;
+    var sRate = mspRate(SEDATION_CODE, _ocD);
     if (sDur > 0) {
       extra = '<div class="cp-row" style="font-size:12px;margin-top:4px">' + sDur +
         ' min &rarr; ' + sU + ' &times; 15-min unit' + (sU === 1 ? '' : 's') +
@@ -607,7 +634,7 @@ function submitOtherClaimFor(p, alias, opts) {
     var _made = 0;
     ECHO_BUNDLES[fee].parts.forEach(function(part) {
       var r = addClaim(pClone, part.code, part.code, 1, dateFmt, loc, start, notes,
-                       endTime || '', alias, { feeAmount: part.msp });
+                       endTime || '', alias, { feeAmount: mspRateOn_(part.code, dateFmt, part.msp) });
       if (r) _made++;
     });
     if (!_made) return false;   // every component blocked as duplicate — toast already shown
@@ -711,7 +738,7 @@ function _ebcEnsureModal() {
 function _ebcShowConsultSheet(p, pClone, alias, f, dur, fullUnits) {
   _ebcEnsureModal();
   var afterUnits = ebcUnitsFromDur(dur - 30);
-  var rate = FEE_RATES[EBC_CODE] || 0;
+  var rate = mspRate(EBC_CODE, f.dateFmt);
   _ebcPending = { p: p, pClone: pClone, alias: alias, f: f,
                   fullUnits: fullUnits, afterUnits: afterUnits };
 
